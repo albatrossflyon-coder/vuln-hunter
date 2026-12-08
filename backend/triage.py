@@ -39,6 +39,7 @@ def _triage_observation(**kwargs):
     except Exception as exc:  # noqa: BLE001 -- swallow a failed span flush; the scan result stands
         logger.warning("langfuse telemetry error ignored: %s", exc)
 
+
 # ponytail: routed off Anthropic's paid API (2026-08-10, ANTHROPIC_API_KEY
 # ran out of credits -- same key job-hunter hit 2026-08-09) onto Groq's free
 # tier, then off Groq (2026-08-19, after Groq deprecated the prior model with
@@ -221,9 +222,9 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
         f"Source snippet (line numbers as in file):\n{finding['snippet']}"
     )
 
-    # Handle empty responses: retry once, then fall back to unknown
-    response = _call_with_retry(
-        client,
+    # Handle empty responses: _call_with_retry already retries transient failures.
+    # If the model persistently returns None/empty, log and fall back to unknown.
+    call_kwargs = dict(
         model=model,
         max_tokens=1200,
         temperature=0,
@@ -234,26 +235,15 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
             {"role": "user", "content": user_message},
         ],
     )
-    
-    # If first response is empty or has no choices, retry once
+    response = _call_with_retry(client, **call_kwargs)
+
     if response is None or not response.choices:
-        response = _call_with_retry(
-            client,
-            model=model,
-            max_tokens=1200,
-            temperature=0,
-            timeout=60.0,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_message},
-            ],
+        logger.warning(
+            "LLM returned empty response after retries for %s, returning unknown",
+            finding.get('rule_id', 'unknown'),
         )
-    
-    # If still no valid response, return finding with unknown exploitability
-    if response is None or not response.choices:
         return {**finding, "exploitability": "unknown", "explanation": "", "suggested_fix": "", "finding_type": "rule_confirmed"}
-    
+
     text = (response.choices[0].message.content or "").strip()
     parsed = _parse_json_response(text)
 

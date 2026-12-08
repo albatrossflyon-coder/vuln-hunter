@@ -5,11 +5,16 @@ Tests that p/php is included when PHP files exist, excluded when they don't.
 """
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-import scanner
+# Support running directly (python test_php_config_selection.py) and via pytest/unittest
+try:
+    from . import scanner
+except ImportError:
+    import scanner
 
 
 def _mock_semgrep_result(returncode=0, stdout='{"results": []}'):

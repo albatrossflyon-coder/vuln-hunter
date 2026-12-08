@@ -38,7 +38,6 @@ def _is_never_read(path: Path) -> bool:
     return any(part in EXCLUDE_DIRS for part in path.parts)
 
 
-
 def _has_php_files(target_path: str, files: List[str] | None = None) -> bool:
     """Check if target_path contains any *.php files (recursively), or if the
     provided `files` list (from a diff scan) contains any *.php files.
