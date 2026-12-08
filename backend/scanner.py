@@ -39,8 +39,13 @@ def _is_never_read(path: Path) -> bool:
 
 
 
-def _has_php_files(target_path: str) -> bool:
-    """Check if target_path contains any *.php files (recursively)."""
+def _has_php_files(target_path: str, files: List[str] | None = None) -> bool:
+    """Check if target_path contains any *.php files (recursively), or if the
+    provided `files` list (from a diff scan) contains any *.php files.
+    When `files` is given, only that list is checked; deleted PHP files in
+    the diff still count, since they appear in `files` but not on disk."""
+    if files is not None:
+        return any(Path(f).suffix.lower() == ".php" for f in files)
     root = Path(target_path)
     if not root.exists():
         return False
@@ -117,7 +122,7 @@ def run_scan(target_path: str, configs: List[str] | None = None, files: List[str
 
     if configs is None:
         configs = list(DEFAULT_CONFIGS)
-        if _has_php_files(target_path):
+        if _has_php_files(target_path, files):
             configs.append(PHP_CONFIG)
     cmd = [_semgrep_executable(), "scan"]
     for config in configs:
