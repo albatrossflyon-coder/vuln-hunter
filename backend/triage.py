@@ -222,21 +222,8 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
     )
 
     # Handle empty responses: retry once, then fall back to unknown
-    response = _call_with_retry(
-        client,
-        model=model,
-        max_tokens=1200,
-        temperature=0,
-        timeout=60.0,
-        response_format={"type": "json_object"},
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_message},
-        ],
-    )
-    
-    # If first response is empty or has no choices, retry once
-    if response is None or not response.choices:
+    response = None
+    try:
         response = _call_with_retry(
             client,
             model=model,
@@ -249,6 +236,26 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
                 {"role": "user", "content": user_message},
             ],
         )
+    except Exception as exc:
+        logger.warning("triage LLM call failed: %s", exc)
+
+    # If first response is empty or has no choices, retry once
+    if response is None or not response.choices:
+        try:
+            response = _call_with_retry(
+                client,
+                model=model,
+                max_tokens=1200,
+                temperature=0,
+                timeout=60.0,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_message},
+                ],
+            )
+        except Exception as exc:
+            logger.warning("triage LLM retry failed: %s", exc)
     
     # If still no valid response, return finding with unknown exploitability
     if response is None or not response.choices:
