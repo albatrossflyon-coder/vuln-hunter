@@ -7,7 +7,13 @@ scan died on `requests.exceptions.ConnectionError` to localhost:3000, 2026-09-07
 """
 import contextlib
 
+import pytest
 import triage
+
+pytestmark = pytest.mark.skipif(
+    not triage._HAS_LANGFUSE,
+    reason="langfuse not installed in this env",
+)
 
 
 def _boom_client():
@@ -32,7 +38,7 @@ def _flush_boom_client():
     return C()
 
 
-def main() -> None:
+def test_triage_fails_open_when_langfuse_unreachable():
     orig = triage.get_client
     try:
         triage.get_client = _boom_client
@@ -40,15 +46,15 @@ def main() -> None:
             assert gen is None, f"expected None when langfuse is down, got {gen!r}"
         # a None generation must not blow up the completion-mapping helper either
         triage._update_generation_from_completion(None, object(), model="x")
-        print("PASS: triage fails open when langfuse span creation is unreachable")
-
-        triage.get_client = _flush_boom_client
-        with triage._triage_observation(name="test", model="x", input=[]) as gen:
-            assert gen == "generation-obj", f"expected a live span, got {gen!r}"
-        print("PASS: triage swallows a failed span flush after the call succeeds")
     finally:
         triage.get_client = orig
 
 
-if __name__ == "__main__":
-    main()
+def test_triage_swallows_failed_span_flush():
+    orig = triage.get_client
+    try:
+        triage.get_client = _flush_boom_client
+        with triage._triage_observation(name="test", model="x", input=[]) as gen:
+            assert gen == "generation-obj", f"expected a live span, got {gen!r}"
+    finally:
+        triage.get_client = orig

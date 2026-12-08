@@ -13,8 +13,15 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List
 
 import openai
-from langfuse import get_client
 from openai import OpenAI
+
+# Guard langfuse import so collection succeeds even without the package
+try:
+    from langfuse import get_client
+    _HAS_LANGFUSE = True
+except ImportError:
+    get_client = None
+    _HAS_LANGFUSE = False
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +34,9 @@ def _triage_observation(**kwargs):
     the same machine), yield None and let triage run untraced. Both span
     creation and the flush on span close are guarded -- the flush can raise a
     ConnectionError well after the LLM call already succeeded."""
+    if not _HAS_LANGFUSE or get_client is None:
+        yield None
+        return
     try:
         cm = get_client().start_as_current_observation(as_type="generation", **kwargs)
     except Exception as exc:  # noqa: BLE001 -- any langfuse/OTel failure is non-fatal here
