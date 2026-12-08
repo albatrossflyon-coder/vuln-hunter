@@ -12,12 +12,15 @@ class of bug rules can't see: it can be wrong, and must say so honestly.
 """
 
 import json
+import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List
 
 from triage import TRIAGE_MODEL, _call_with_retry, _llm_client
+
+logger = logging.getLogger(__name__)
 
 # Bounded concurrency, same reasoning as triage.py's MAX_CONCURRENT_TRIAGE
 # (including the 5 -> 3 drop after the Groq TPM ceiling was hit 2026-08-10):
@@ -88,23 +91,14 @@ def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any
         ],
     )
 
-    # If first response is None or has no choices, retry once
+    # _call_with_retry already retries on transient failures. If the model
+    # persistently returns None/empty (e.g., misconfigured model name), log
+    # the failure so silent drops are observable.
     if response is None or not response.choices:
-        response = _call_with_retry(
-            client,
-            model=model,
-            max_tokens=1200,
-            temperature=0,
-            timeout=60.0,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"File: {path.name}\n\n{numbered}"},
-            ],
+        logger.warning(
+            "LLM returned empty response after retries for %s, returning no findings",
+            path,
         )
-
-    # If still no valid response, return empty -- one file's LLM failure
-    # must never discard findings from other files.
-    if response is None or not response.choices:
         return []
 
     text = (response.choices[0].message.content or "").strip()
