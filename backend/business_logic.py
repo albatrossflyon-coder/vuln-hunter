@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List
 
-from triage import FALLBACK_PROVIDERS, TRIAGE_MODEL, _call_with_retry, _llm_client
+from triage import TRIAGE_MODEL, _call_with_retry, _llm_client
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any
         logger.warning("business logic LLM client creation failed for %s: %s", path, exc)
         return []
 
-    if client is None and not any(os.getenv(p["api_key_env"]) for p in FALLBACK_PROVIDERS):
+    if client is None:
         return []
 
     response = None
@@ -100,20 +100,6 @@ def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any
                 {"role": "user", "content": f"File: {path.name}\n\n{numbered}"},
             ],
         )
-
-        # If first response is None or has no choices, retry once
-        if response is None or not response.choices:
-            response = _call_with_retry(
-                client,
-                model=model,
-                max_tokens=1200,
-                temperature=0,
-                timeout=60.0,
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": f"File: {path.name}\n\n{numbered}"},
-                ],
-            )
     except Exception as exc:
         logger.warning("business logic LLM call failed for %s: %s", path, exc)
         return []

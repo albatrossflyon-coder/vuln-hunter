@@ -211,7 +211,14 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
     # blocks on every concurrent call finishing, one stuck request can stall
     # the whole scan_repo/scan_diff response for a long time, indistinguishable
     # from a hang. Bound it so a stuck call fails fast and visibly instead.
-    client = _llm_client()
+    try:
+        client = _llm_client()
+    except Exception as exc:
+        logger.warning("triage LLM client creation failed: %s", exc)
+        return {**finding, "exploitability": "unknown", "explanation": "", "suggested_fix": "", "finding_type": "rule_confirmed"}
+
+    if client is None:
+        return {**finding, "exploitability": "unknown", "explanation": "", "suggested_fix": "", "finding_type": "rule_confirmed"}
 
     user_message = (
         f"Rule: {finding['rule_id']}\n"
@@ -239,24 +246,6 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
     except Exception as exc:
         logger.warning("triage LLM call failed: %s", exc)
 
-    # If first response is empty or has no choices, retry once
-    if response is None or not response.choices:
-        try:
-            response = _call_with_retry(
-                client,
-                model=model,
-                max_tokens=1200,
-                temperature=0,
-                timeout=60.0,
-                response_format={"type": "json_object"},
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": user_message},
-                ],
-            )
-        except Exception as exc:
-            logger.warning("triage LLM retry failed: %s", exc)
-    
     # If still no valid response, return finding with unknown exploitability
     if response is None or not response.choices:
         return {**finding, "exploitability": "unknown", "explanation": "", "suggested_fix": "", "finding_type": "rule_confirmed"}

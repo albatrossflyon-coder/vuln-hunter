@@ -62,24 +62,22 @@ def test_triage_empty_choices():
     print("PASS: triage_finding handles empty choices")
 
 
-def test_triage_retries_then_succeeds():
-    """First call returns None, second succeeds -> uses second result."""
+def test_triage_single_call_succeeds():
+    """_call_with_retry called once and succeeds -> uses result."""
     good_resp = _make_response([_make_choice('{"explanation":"ok","exploitability":"low","suggested_fix":"none"}')])
     call_count = 0
 
     def side_effect(*args, **kwargs):
         nonlocal call_count
         call_count += 1
-        if call_count == 1:
-            return None
         return good_resp
 
     with patch.object(triage, "_llm_client"):
         with patch.object(triage, "_call_with_retry", side_effect=side_effect):
             result = triage.triage_finding(SAMPLE_FINDING)
-    assert call_count == 2
+    assert call_count == 1
     assert result["exploitability"] == "low"
-    print("PASS: triage_finding retries once on None then succeeds")
+    print("PASS: triage_finding calls _call_with_retry once and succeeds")
 
 
 def test_triage_all_one_failure_keeps_others():
@@ -132,7 +130,7 @@ if __name__ == "__main__":
     import tempfile
     test_triage_none_response()
     test_triage_empty_choices()
-    test_triage_retries_then_succeeds()
+    test_triage_single_call_succeeds()
     test_triage_all_one_failure_keeps_others()
     with tempfile.TemporaryDirectory() as td:
         test_review_file_none_response(Path(td))
