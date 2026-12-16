@@ -165,10 +165,41 @@ def test_diff_scan_without_php_files():
         print("PASS: p/php excluded in diff scan when no PHP files changed")
 
 
+def test_diff_scan_excludes_never_read_and_excluded_dir_php_files():
+    """Diff scan with only never-read or excluded-dir PHP files should not include p/php."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        repo = Path(tmpdir)
+        nm_php = repo / "node_modules" / "pkg" / "ignored.php"
+        nm_php.parent.mkdir(parents=True)
+        nm_php.write_text('<?php echo 1; ?>\n', encoding="utf-8")
+        env_php = repo / ".env.php"
+        env_php.write_text('<?php echo 2; ?>\n', encoding="utf-8")
+
+        captured_configs = []
+
+        def capture_cmd(*args, **kwargs):
+            cmd = args[0] if args else kwargs.get("args", [])
+            configs = []
+            i = 0
+            while i < len(cmd):
+                if cmd[i] == "--config" and i + 1 < len(cmd):
+                    configs.append(cmd[i + 1])
+                i += 1
+            captured_configs.extend(configs)
+            return _mock_semgrep_result()
+
+        with patch("subprocess.run", side_effect=capture_cmd):
+            scanner.run_scan(str(repo), files=[str(nm_php), str(env_php)])
+
+        assert "p/php" not in captured_configs, f"Did not expect p/php for never-read PHP files, got {captured_configs}"
+        print("PASS: p/php excluded in diff scan when only never-read/excluded PHP files changed")
+
+
 if __name__ == "__main__":
     test_php_config_included_when_php_files_exist()
     test_php_config_excluded_when_no_php_files()
     test_explicit_configs_not_modified()
     test_diff_scan_with_php_files()
     test_diff_scan_without_php_files()
+    test_diff_scan_excludes_never_read_and_excluded_dir_php_files()
     print("\nAll PHP config selection tests passed!")
