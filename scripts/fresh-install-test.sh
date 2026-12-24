@@ -42,21 +42,20 @@ source "$VENV_PATH/bin/activate"
 echo "--- Step 3: Installing backend requirements ---"
 if command -v uv >/dev/null 2>&1; then
     uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
-    # Post-install: verify mcp version was resolved to 1.30.x
-    MCP_VER=$(pip show mcp 2>/dev/null | awk '/^Version:/{print $2}')
-    MCP_VER="${MCP_VER:-0.0.0}"
-    export MCP_VER
-    python3 - <<'PYEOF'
+else
+    pip install -r backend/requirements.txt
+fi
+# Post-install: verify mcp version was resolved to 1.30.x
+MCP_VER=$("$VENV_PATH/bin/pip" show mcp 2>/dev/null | awk '/^Version:/{print $2}')
+MCP_VER="${MCP_VER:-0.0.0}"
+export MCP_VER
+"$VENV_PATH/bin/python" - <<'PYEOF'
 import os, sys
 from packaging.version import Version
 ver = os.environ.get("MCP_VER", "0.0.0")
-assert Version(ver) >= Version("1.30.0"), f"mcp {ver} < 1.30.0"
+assert Version("1.30.0") <= Version(ver) < Version("2.0.0"), f"mcp {ver} must be >=1.30.0 and <2.0.0"
 print(f"mcp version OK: {ver}")
 PYEOF
-else
-    echo "ERROR: uv is required to install backend requirements (semgrep pins a vulnerable mcp; see backend/uv.overrides.txt)." >&2
-    exit 1
-fi
 
 echo "--- Step 4: Running test scan on backend/test_sample ---"
 export HERDR_REVIEWER="${HERDR_REVIEWER:-1}"
