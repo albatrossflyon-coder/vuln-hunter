@@ -20,7 +20,6 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-
 echo "--- Step 1: Cloning repository into clean directory ---"
 git clone --no-hardlinks "$REPO_DIR" "$TEMP_DIR/clone"
 cd "$TEMP_DIR/clone"
@@ -42,10 +41,22 @@ source "$VENV_PATH/bin/activate"
 
 echo "--- Step 3: Installing backend requirements ---"
 if command -v uv >/dev/null 2>&1; then
-    uv pip install -r backend/requirements.txt
+    uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
 else
     pip install -r backend/requirements.txt
 fi
+# Post-install: verify mcp version was resolved to 1.30.x
+MCP_VER=$("$VENV_PATH/bin/pip" show mcp 2>/dev/null | awk '/^Version:/{print $2}')
+MCP_VER="${MCP_VER:-0.0.0}"
+export MCP_VER
+# Use the venv's python and enforce mcp 1.30.0 <= ver < 2.0.0
+"$VENV_PATH/bin/python" - <<'PYEOF'
+import os
+from packaging.version import Version
+ver = os.environ.get("MCP_VER", "0.0.0")
+assert Version("1.30.0") <= Version(ver) < Version("2.0.0"), f"mcp {ver} must be >=1.30.0 and <2.0.0"
+print(f"mcp version OK: {ver}")
+PYEOF
 
 echo "--- Step 4: Running test scan on backend/test_sample ---"
 export HERDR_REVIEWER="${HERDR_REVIEWER:-1}"
