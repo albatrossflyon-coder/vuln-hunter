@@ -43,15 +43,16 @@ echo "--- Step 3: Installing backend requirements ---"
 if command -v uv >/dev/null 2>&1; then
     uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
     # Post-install: verify mcp version was resolved to 1.30.x
-    MCP_INSTALLED=$(python -c "import importlib.metadata; print(importlib.metadata.version('mcp'))" 2>/dev/null || echo "0.0.0")
-    echo "Installed mcp version: $MCP_INSTALLED"
-    # Robust version check: mcp must be >= 1.30.0 and < 2.0.0
-    python3 -c "
-from packaging.version import parse
-v = parse('$MCP_INSTALLED')
-assert v >= parse('1.30.0'), f'mcp $MCP_INSTALLED is below 1.30.0'
-assert v < parse('2.0.0'), f'mcp $MCP_INSTALLED is 2.x or higher, expected 1.x'
-"
+    MCP_VER=$(pip show mcp | grep '^Version' | awk '{print $2}')
+    export MCP_VER
+    python3 - <<'PYEOF'
+import os, sys
+from packaging.version import Version
+v = Version(os.environ["MCP_VER"])
+assert v >= Version("1.30.0"), f"mcp {v} < 1.30.0"
+assert v < Version("2.0.0"),   f"mcp {v} is 2.x"
+print(f"mcp version OK: {v}")
+PYEOF
 else
     echo "ERROR: uv is required to install backend requirements (semgrep pins a vulnerable mcp; see backend/uv.overrides.txt)." >&2
     exit 1
