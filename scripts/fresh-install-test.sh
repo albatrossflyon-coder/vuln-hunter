@@ -41,27 +41,17 @@ source "$VENV_PATH/bin/activate"
 
 echo "--- Step 3: Installing backend requirements ---"
 if command -v uv >/dev/null 2>&1; then
-    # Check uv version to determine if --overrides flag is supported
-    UV_VERSION=$(uv --version 2>/dev/null || echo "0.0.0")
-    # Parse major.minor version properly
-    UV_MAJOR=$(echo "$UV_VERSION" | cut -d. -f1)
-    UV_MINOR=$(echo "$UV_VERSION" | cut -d. -f2)
-    # Use --overrides if uv version supports it
-    # The --overrides flag was added in uv 0.1.0+, so we check if we can use it
-    if [[ "$UV_MAJOR" -eq 0 && "$UV_MINOR" -lt 1 ]]; then
-        echo "WARNING: uv version $UV_VERSION is old; --overrides flag may not be supported, proceeding without it"
-        uv pip install -r backend/requirements.txt
-    else
-        uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
-    fi
+    uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
     # Post-install: verify mcp version was resolved to 1.30.x
     MCP_INSTALLED=$(python -c "import importlib.metadata; print(importlib.metadata.version('mcp'))" 2>/dev/null || echo "0.0.0")
     echo "Installed mcp version: $MCP_INSTALLED"
-    # Simple comparison using sort -V
-    if ! printf '%s\n' "$MCP_INSTALLED" | sort -V | grep -qx '1.30.'* || [[ "$MCP_INSTALLED" != "1.30."* && "$MCP_INSTALLED" != "1.31."* && "$MCP_INSTALLED" != "1.32."* && "$MCP_INSTALLED" != "1.33."* && "$MCP_INSTALLED" != "1.34."* ]]; then
-        echo "ERROR: mcp $MCP_INSTALLED is not the fixed version >= 1.30.0" >&2
-        exit 1
-    fi
+    # Robust version check: mcp must be >= 1.30.0 and < 2.0.0
+    python3 -c "
+from packaging.version import parse
+v = parse('$MCP_INSTALLED')
+assert v >= parse('1.30.0'), f'mcp $MCP_INSTALLED is below 1.30.0'
+assert v < parse('2.0.0'), f'mcp $MCP_INSTALLED is 2.x or higher, expected 1.x'
+"
 else
     echo "ERROR: uv is required to install backend requirements (semgrep pins a vulnerable mcp; see backend/uv.overrides.txt)." >&2
     exit 1
