@@ -106,6 +106,42 @@ def _connect() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _create_findings(conn: sqlite3.Connection) -> None:
+    """The same finding in two scans is two rows. Up to 2026-12 finding_id alone was the key, so a repeat finding
+    left the older scan; such a table is copied over once, in one transaction, keeping every row."""
+    conn.execute("BEGIN IMMEDIATE")
+    key = [r["name"] for r in conn.execute("PRAGMA table_info(findings)") if r["pk"]]
+    if key == ["finding_id"]:
+        conn.execute("ALTER TABLE findings RENAME TO findings_old")
+        conn.execute("DROP INDEX IF EXISTS idx_findings_scan_id")
+        conn.execute("DROP INDEX IF EXISTS idx_findings_rule_id")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS findings (
+            finding_id TEXT NOT NULL,
+            scan_id TEXT NOT NULL REFERENCES scans(scan_id) ON DELETE CASCADE,
+            rule_id TEXT NOT NULL,
+            path TEXT NOT NULL,
+            start_line INTEGER,
+            end_line INTEGER,
+            matched_code TEXT,
+            snippet TEXT,
+            severity TEXT,
+            exploitability TEXT,
+            message TEXT,
+            triage_status TEXT,
+            ai_reasoning TEXT,
+            timestamp REAL NOT NULL,
+            PRIMARY KEY (scan_id, finding_id)
+        );
+        """)
+    if key == ["finding_id"]:
+        cols = ("finding_id, scan_id, rule_id, path, start_line, end_line, matched_code, snippet, "
+                "severity, exploitability, message, triage_status, ai_reasoning, timestamp")
+        conn.execute("INSERT INTO findings (" + cols + ") SELECT " + cols + " FROM findings_old")  # nosemgrep: fixed text
+        conn.execute("DROP TABLE findings_old")
+    conn.commit()
+
+
 def init_db() -> None:
     with _connect() as conn:
         conn.execute("""
@@ -152,24 +188,7 @@ def init_db() -> None:
             low_count INTEGER NOT NULL DEFAULT 0
         );
         """)
-        conn.execute("""
-        CREATE TABLE IF NOT EXISTS findings (
-            finding_id TEXT PRIMARY KEY,
-            scan_id TEXT NOT NULL REFERENCES scans(scan_id) ON DELETE CASCADE,
-            rule_id TEXT NOT NULL,
-            path TEXT NOT NULL,
-            start_line INTEGER,
-            end_line INTEGER,
-            matched_code TEXT,
-            snippet TEXT,
-            severity TEXT,
-            exploitability TEXT,
-            message TEXT,
-            triage_status TEXT,
-            ai_reasoning TEXT,
-            timestamp REAL NOT NULL
-        );
-        """)
+        _create_findings(conn)
         conn.execute("""
         CREATE TABLE IF NOT EXISTS events (
             event_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -366,12 +385,13 @@ def reconcile_stale(timeout_sec: int = STALL_TIMEOUT_SEC) -> int:
     """Resolve scans stuck in RUNNING past timeout_sec into HUNG or CRASHED.
     Returns the number resolved. Safe to call on every dashboard poll --
     only touches rows that are actually stale."""
-    cutoff = time.time() - timeout_sec
+    now = time.time()
+    cutoff = now - timeout_sec
     alive = bool(list_mcp_pids())
     resolved = 0
     with _connect() as conn:
         stale = conn.execute(
-            "SELECT scan_id, repo_path, tool FROM scans WHERE status = 'RUNNING' AND start_time < ?", (cutoff,)
+            "SELECT scan_id, start_time FROM scans WHERE status = 'RUNNING' AND start_time < ?", (cutoff,)
         ).fetchall()
         for row in stale:
             status = "HUNG" if alive else "CRASHED"
@@ -381,8 +401,8 @@ def reconcile_stale(timeout_sec: int = STALL_TIMEOUT_SEC) -> int:
                 else "mcp_server.py process no longer running -- scan lost with it"
             )
             conn.execute(
-                "UPDATE scans SET status = ?, end_time = ?, error_reason = ? WHERE scan_id = ?",
-                (status, time.time(), reason, row["scan_id"]),
+                "UPDATE scans SET status = ?, end_time = ?, duration_sec = ?, error_reason = ? WHERE scan_id = ?",
+                (status, now, now - row["start_time"], reason, row["scan_id"]),
             )
             resolved += 1
     return resolved
@@ -401,7 +421,7 @@ def get_telemetry_summary(hours: int = 24) -> Dict[str, Any]:
         hung = sum(1 for s in scans if s["status"] == "HUNG")
         crashed = sum(1 for s in scans if s["status"] == "CRASHED")
 
-        durations = sorted(s["duration_sec"] for s in scans if s["duration_sec"] is not None)
+        durations = sorted(s["duration_sec"] for s in scans if s["status"] == "COMPLETED")  # a hung scan's wait is not a scan time
         p50 = durations[len(durations) // 2] if durations else 0.0
         p90 = durations[int(len(durations) * 0.9)] if durations else 0.0
 
