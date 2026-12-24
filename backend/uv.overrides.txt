@@ -1,0 +1,7 @@
+# uv dependency overrides for backend/requirements.txt.
+# semgrep pins mcp==1.29.0 exactly, which has 5 known CVEs fixed in 1.30.0.
+# uv resolves the rest of semgrep's dependency tree normally; pip has no
+# equivalent override mechanism.
+# Install with:
+#   uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
+mcp>=1.30.0,<2

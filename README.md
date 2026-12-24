@@ -93,9 +93,11 @@ Next.js 16 + Tailwind 4 dashboard — repo-path input, scan button, findings lis
 - **Linux & macOS**: Supported natively.
 
 ```bash
-# Backend
+# Backend (uv is required: semgrep pins mcp==1.29.0, which has known CVEs,
+# so backend/uv.overrides.txt forces the fixed mcp 1.30.x -- pip has no
+# equivalent override mechanism)
 cd backend
-pip install -r requirements.txt
+uv pip install -r requirements.txt --overrides uv.overrides.txt
 python main.py          # binds to 127.0.0.1:8001 by default
 
 # gitleaks and trivy are separate binaries, not pip packages, resolved via
@@ -138,6 +140,7 @@ Then just ask Claude Code to scan a repo or a diff — it'll call the tool direc
 
 - `scan_diff` never runs the gitleaks history scan — a whole-git-history secret check doesn't map onto "just this diff" (an old secret from 5 commits back has nothing to do with what changed now); catching secrets introduced by the diff itself specifically would need gitleaks scoped to the commit range, not built yet
 - Only Python has custom rules written/tested so far (community packs cover other languages, but with the same blind spots noted above)
+- `wcmatch` (pulled in by semgrep) is stuck at 8.5.2: semgrep requires `wcmatch~=8.3`, so the CVE-2026-132276 (fixed 11.2) and CVE-2026-141598 (fixed 13.0.0) ReDoS fixes cannot be installed without dropping or overriding semgrep. Semgrep does pass file paths from the scanned repo to wcmatch's GLOBSTAR matching, so a maliciously named path can stall a scan.
 - Automated installation test suite in `scripts/fresh-install-test.sh`; manual smoke tests in `backend/` (`test_*.py`)
 - Live demo frontend deployed to Vercel (see Live Demo above); backend runs locally or self-hosted to scan local filesystems without transmitting code off-machine
 - `deep_review` (the business-logic pass) is API-only right now; no frontend toggle for it yet, and the diff-scan endpoint has no dedicated UI either

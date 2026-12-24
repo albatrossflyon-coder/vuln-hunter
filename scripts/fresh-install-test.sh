@@ -42,9 +42,12 @@ source "$VENV_PATH/bin/activate"
 
 echo "--- Step 3: Installing backend requirements ---"
 if command -v uv >/dev/null 2>&1; then
-    uv pip install -r backend/requirements.txt
+    # semgrep pins mcp==1.29.0, which has known CVEs; the override forces the
+    # fixed mcp 1.30.x. pip has no equivalent override mechanism.
+    uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
 else
-    pip install -r backend/requirements.txt
+    echo "ERROR: uv is required to install backend requirements (semgrep pins a vulnerable mcp; see backend/uv.overrides.txt)." >&2
+    exit 1
 fi
 
 echo "--- Step 4: Running test scan on backend/test_sample ---"
