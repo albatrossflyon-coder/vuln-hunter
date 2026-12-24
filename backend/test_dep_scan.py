@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
         assert run_pip_audit_scan(empty_dir) == []
 
 # _is_self_scan: True only when the running interpreter lives inside repo_path.
-assert _is_self_scan(Path(sys.executable).resolve().parent.parent) is True
+assert _is_self_scan(Path(sys.prefix).resolve().parent) is True
 with tempfile.TemporaryDirectory() as unrelated_dir:
     assert _is_self_scan(Path(unrelated_dir)) is False
 

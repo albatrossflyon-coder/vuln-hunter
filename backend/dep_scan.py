@@ -51,8 +51,10 @@ def _is_self_scan(repo_path: Path) -> bool:
     ("Semgrep does not support Windows yet") instead of just failing to
     build, which pip-audit surfaces as a crash rather than a normal result.
     """
+    # sys.prefix, not sys.executable: a Linux venv's python is a symlink to the
+    # system interpreter, so resolving it always lands outside the repo.
     try:
-        Path(sys.executable).resolve().relative_to(repo_path.resolve())
+        Path(sys.prefix).resolve().relative_to(repo_path.resolve())
         return True
     except ValueError:
         return False
