@@ -20,7 +20,6 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-
 echo "--- Step 1: Cloning repository into clean directory ---"
 git clone --no-hardlinks "$REPO_DIR" "$TEMP_DIR/clone"
 cd "$TEMP_DIR/clone"
@@ -42,11 +41,14 @@ source "$VENV_PATH/bin/activate"
 
 echo "--- Step 3: Installing backend requirements ---"
 if command -v uv >/dev/null 2>&1; then
-    # Check uv version before using --overrides flag
+    # Check uv version to determine if --overrides flag is supported
     UV_VERSION=$(uv --version 2>/dev/null || echo "0.0.0")
-    # Parse major version for guard logic
-    UV_MAJOR=$(echo "$UV_VERSION" | grep -o '^[0-9]' || echo "0")
-    if [[ "$UV_MAJOR" -lt 1 ]]; then
+    # Parse major.minor version properly
+    UV_MAJOR=$(echo "$UV_VERSION" | cut -d. -f1)
+    UV_MINOR=$(echo "$UV_VERSION" | cut -d. -f2)
+    # Use --overrides if uv version supports it
+    # The --overrides flag was added in uv 0.1.0+, so we check if we can use it
+    if [[ "$UV_MAJOR" -eq 0 && "$UV_MINOR" -lt 1 ]]; then
         echo "WARNING: uv version $UV_VERSION is old; --overrides flag may not be supported, proceeding without it"
         uv pip install -r backend/requirements.txt
     else
@@ -55,7 +57,8 @@ if command -v uv >/dev/null 2>&1; then
     # Post-install: verify mcp version was resolved to 1.30.x
     MCP_INSTALLED=$(python -c "import importlib.metadata; print(importlib.metadata.version('mcp'))" 2>/dev/null || echo "0.0.0")
     echo "Installed mcp version: $MCP_INSTALLED"
-    if [[ "$(printf '%s\n1.30.0' "$MCP_INSTALLED" | sort -V | head -n1)" != "1.30.0" && "$MCP_INSTALLED" != "1.30.0" && "$MCP_INSTALLED" != "1.31."* && "$MCP_INSTALLED" != "1.32."* && "$MCP_INSTALLED" != "1.33."* && "$MCP_INSTALLED" != "1.34."* ]]; then
+    # Simple comparison using sort -V
+    if ! printf '%s\n' "$MCP_INSTALLED" | sort -V | grep -qx '1.30.'* || [[ "$MCP_INSTALLED" != "1.30."* && "$MCP_INSTALLED" != "1.31."* && "$MCP_INSTALLED" != "1.32."* && "$MCP_INSTALLED" != "1.33."* && "$MCP_INSTALLED" != "1.34."* ]]; then
         echo "ERROR: mcp $MCP_INSTALLED is not the fixed version >= 1.30.0" >&2
         exit 1
     fi

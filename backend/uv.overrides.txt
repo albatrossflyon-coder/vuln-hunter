@@ -4,4 +4,4 @@
 # equivalent override mechanism.
 # Install with:
 #   uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
-mcp>=1.30.0,<2
+mcp==1.30.0
