@@ -42,9 +42,23 @@ source "$VENV_PATH/bin/activate"
 
 echo "--- Step 3: Installing backend requirements ---"
 if command -v uv >/dev/null 2>&1; then
-    # semgrep pins mcp==1.29.0, which has known CVEs; the override forces the
-    # fixed mcp 1.30.x. pip has no equivalent override mechanism.
-    uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
+    # Check uv version before using --overrides flag
+    UV_VERSION=$(uv --version 2>/dev/null || echo "0.0.0")
+    # Parse major version for guard logic
+    UV_MAJOR=$(echo "$UV_VERSION" | grep -o '^[0-9]' || echo "0")
+    if [[ "$UV_MAJOR" -lt 1 ]]; then
+        echo "WARNING: uv version $UV_VERSION is old; --overrides flag may not be supported, proceeding without it"
+        uv pip install -r backend/requirements.txt
+    else
+        uv pip install -r backend/requirements.txt --overrides backend/uv.overrides.txt
+    fi
+    # Post-install: verify mcp version was resolved to 1.30.x
+    MCP_INSTALLED=$(python -c "import importlib.metadata; print(importlib.metadata.version('mcp'))" 2>/dev/null || echo "0.0.0")
+    echo "Installed mcp version: $MCP_INSTALLED"
+    if [[ "$(printf '%s\n1.30.0' "$MCP_INSTALLED" | sort -V | head -n1)" != "1.30.0" && "$MCP_INSTALLED" != "1.30.0" && "$MCP_INSTALLED" != "1.31."* && "$MCP_INSTALLED" != "1.32."* && "$MCP_INSTALLED" != "1.33."* && "$MCP_INSTALLED" != "1.34."* ]]; then
+        echo "ERROR: mcp $MCP_INSTALLED is not the fixed version >= 1.30.0" >&2
+        exit 1
+    fi
 else
     echo "ERROR: uv is required to install backend requirements (semgrep pins a vulnerable mcp; see backend/uv.overrides.txt)." >&2
     exit 1
