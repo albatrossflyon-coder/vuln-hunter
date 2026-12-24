@@ -49,8 +49,9 @@ fi
 MCP_VER=$("$VENV_PATH/bin/pip" show mcp 2>/dev/null | awk '/^Version:/{print $2}')
 MCP_VER="${MCP_VER:-0.0.0}"
 export MCP_VER
+# Use the venv's python and enforce mcp 1.30.0 <= ver < 2.0.0
 "$VENV_PATH/bin/python" - <<'PYEOF'
-import os, sys
+import os
 from packaging.version import Version
 ver = os.environ.get("MCP_VER", "0.0.0")
 assert Version("1.30.0") <= Version(ver) < Version("2.0.0"), f"mcp {ver} must be >=1.30.0 and <2.0.0"
