@@ -208,7 +208,10 @@ def _parse_json_response(text: str) -> Dict[str, Any]:
             stripped = stripped.rsplit("```", 1)[0]
         stripped = stripped.strip()
     try:
-        return json.loads(stripped)
+        parsed = json.loads(stripped)
+        if isinstance(parsed, dict):
+            return parsed
+        return {"explanation": text, "exploitability": "unknown", "suggested_fix": ""}
     except json.JSONDecodeError:
         return {"explanation": text, "exploitability": "unknown", "suggested_fix": ""}
 

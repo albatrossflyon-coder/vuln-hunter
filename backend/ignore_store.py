@@ -21,7 +21,16 @@ def fingerprint(finding: Dict[str, Any]) -> str:
     change its identity. Falls back to `snippet` for older callers/tests
     that don't have `matched_code`."""
     code = finding.get("matched_code") or finding.get("snippet", "")
-    basis = f"{finding['rule_id']}|{finding['path']}|{_normalize(code)}"
+    rule_id = finding.get("rule_id", "")
+    path = finding.get("path", "")
+    if (
+        rule_id.startswith("gitleaks.")
+        or finding.get("finding_type") == "secret_leak"
+        or str(code).strip().upper() == "REDACTED"
+    ) and finding.get("start_line") is not None:
+        basis = f"{rule_id}|{path}|{finding['start_line']}|{_normalize(code)}"
+    else:
+        basis = f"{rule_id}|{path}|{_normalize(code)}"
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
 
 

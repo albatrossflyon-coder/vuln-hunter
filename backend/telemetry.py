@@ -333,12 +333,31 @@ def record_scan_results(scan_id: str, invoked_scanners: List[str], findings: Lis
 
 
 def list_mcp_pids() -> List[int]:
+    expected = (Path(__file__).resolve().parent / "mcp_server.py").resolve()
     pids = []
     for p in psutil.process_iter(["pid", "cmdline"]):
         try:
-            if p.info["cmdline"] and any("mcp_server.py" in part for part in p.info["cmdline"]):
+            cmdline = p.info["cmdline"] or []
+            if len(cmdline) < 2:
+                continue
+            if not Path(cmdline[0]).name.lower().startswith("python"):
+                continue
+            script = None
+            for part in cmdline[1:]:
+                if part in ("-c", "-m"):
+                    break
+                if part.startswith("-"):
+                    continue
+                script = part
+                break
+            if script is None or Path(script).name != "mcp_server.py":
+                continue
+            script_path = Path(script)
+            if not script_path.is_absolute():
+                script_path = Path(p.cwd()) / script_path
+            if script_path.resolve() == expected:
                 pids.append(p.info["pid"])
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
             continue
     return pids
 

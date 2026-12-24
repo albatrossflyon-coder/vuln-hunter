@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List
 
+from scanner import _is_never_read
 from triage import FALLBACK_PROVIDERS, TRIAGE_MODEL, _call_with_retry, _llm_client
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,8 @@ Respond with ONLY a raw JSON array (no markdown fences), each item exactly:
 def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any]]:
     path = Path(file_path)
     if not path.exists() or not path.is_file():
+        return []
+    if _is_never_read(path):
         return []
 
     content = path.read_text(encoding="utf-8", errors="replace")
@@ -127,6 +130,8 @@ def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any
 
     findings = []
     for item in items:
+        if not isinstance(item, dict):
+            continue
         if not all(k in item for k in ("start_line", "end_line", "quoted_code", "concern", "confidence")):
             continue  # drop malformed items rather than guess at missing fields
         findings.append({
@@ -165,6 +170,7 @@ def _parse_json_array(text: str) -> List[Dict[str, Any]]:
 def review_files(file_paths: List[str]) -> List[Dict[str, Any]]:
     if not file_paths:
         return []
+    filtered_files = [f for f in file_paths if not _is_never_read(Path(f))]
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REVIEWS) as pool:
-        results = pool.map(review_file, file_paths)
+        results = pool.map(review_file, filtered_files)
         return [finding for file_findings in results for finding in file_findings]
