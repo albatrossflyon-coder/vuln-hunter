@@ -76,6 +76,19 @@ Persistent per-repo `.vulnhunter-ignore.json`, fingerprinted on the exact matche
 ### Diff-only scanning
 Scans only files changed vs. a ref instead of the whole repo — practical for CI/PR use. Unions `git diff` with `git ls-files --others --exclude-standard` so brand-new, never-`git add`-ed files aren't invisible to it.
 
+### Comparing two saved scans - `compare_reports.py`
+A customer who fixed things should be able to see what changed without reading a second long report. `compare_reports.py` reads two saved finding lists (the JSON lists a full scan writes) and writes one HTML page in the same plain-word style as `report.py`: three numbers at the top (Fixed, Still open, New), then the three lists, worst first.
+
+Matching reuses `report.finding_key`, which is rule id, file and normalised code with no line number. A finding that only moved to another line therefore stays "Still open" instead of becoming one Fixed plus one New. Equal findings in the same file are matched one for one and counted as separate findings.
+
+If a scanner found something before but gave no result the second time, its findings are not called fixed. The page shows a yellow "not checked again" line with the scanner name. Pass the scanners that ran the second time with `--ran`, repeated or comma separated; without it, the page says that the disappeared findings were not checked.
+
+```
+python backend/compare_reports.py before.json after.json out.html --ran semgrep,gitleaks
+```
+
+The column names it understands are `rule_id`, `file` or `path`, `line` or `start_line`, `severity`, `message`, `matched_code` or `snippet`, `suggested_fix` or `explanation` or `ai_reasoning`, and `scanner`. It runs no scanner and sends nothing anywhere.
+
 ### GitHub Action - `vuln-hunter`
 
 A composite GitHub Action (`.github/actions/vuln-hunter/action.yml`) runs vuln-hunter on every PR using semgrep only - no API key needed - and uploads the SARIF results to GitHub Code Scanning.
