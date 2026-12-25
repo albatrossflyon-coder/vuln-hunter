@@ -21,7 +21,7 @@ import sqlite3
 import threading
 import time
 import traceback
-import urllib.request
+import urllib.parse
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -66,13 +66,16 @@ def _push_remote(payload: Dict[str, Any]) -> None:
 
     def _send() -> None:
         try:
-            if not (remote_url.startswith("http://") or remote_url.startswith("https://")):
+            parts = urllib.parse.urlsplit(remote_url)
+            if parts.scheme != "https" or not parts.netloc:
                 return
             headers = {"Content-Type": "application/json"}
             if api_key:
                 headers["X-API-Key"] = api_key
             requests.post(
-                remote_url.rstrip("/") + "/telemetry/ingest",
+                urllib.parse.urlunsplit(
+                    (parts.scheme, parts.netloc, parts.path.rstrip("/") + "/telemetry/ingest", "", "")
+                ),
                 data=json.dumps(payload, default=str),
                 headers=headers,
                 timeout=5,
