@@ -102,7 +102,7 @@ def main():
     # GitHub only pins a finding to the pull request when the path is relative to the repo.
     for f in findings:
         try:
-            f["file"] = Path(f["file"]).resolve().relative_to(repo_path).as_posix()
+            f["path"] = Path(f["path"]).resolve().relative_to(repo_path).as_posix()
         except (KeyError, ValueError):
             pass
 
