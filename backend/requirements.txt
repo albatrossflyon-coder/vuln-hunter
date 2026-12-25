@@ -6,7 +6,6 @@ pydantic>=2.5.0
 strawberry-graphql>=0.235.0
 python-dotenv>=1.0.0
 openai>=1.50.0
-semgrep>=1.90.0
 # Newest 1.x with the 5 known mcp CVEs fixed (1.30.0); never 2.x.
 # semgrep hard-pins mcp==1.29.0, so a plain `pip install -r` cannot
 # resolve this. Use uv with backend/uv.overrides.txt (see README).

@@ -136,11 +136,18 @@ Next.js 16 + Tailwind 4 dashboard — repo-path input, scan button, findings lis
 - **Linux & macOS**: Supported natively.
 
 ```bash
-# Backend (uv is required: semgrep pins mcp==1.29.0, which has known CVEs,
-# so backend/uv.overrides.txt forces the fixed mcp 1.30.x -- pip has no
-# equivalent override mechanism)
+# Backend dependencies (uv and the overrides file ensure mcp stays at 1.30.0)
 cd backend
 uv pip install -r requirements.txt --overrides uv.overrides.txt
+
+# Semgrep is installed separately via pipx (or a dedicated venv) so that its
+# mcp==1.29.0 pin does not conflict with the backend's mcp>=1.30.0,<2 requirement.
+# If using pipx:
+#   pipx install semgrep
+# If using a venv:
+#   python -m venv venv
+#   . venv/bin/activate
+#   pip install semgrep
 python main.py          # binds to 127.0.0.1:8001 by default
 
 # gitleaks and trivy are separate binaries, not pip packages, resolved via
