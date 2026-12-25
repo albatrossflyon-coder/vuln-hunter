@@ -38,8 +38,8 @@ class Query:
         # There's no dedicated repo table -- repo_path (as recorded on scans)
         # is the only identifier telemetry.py has, so it doubles as both id
         # and name here.
-        for row in telemetry.get_repo_staleness():
-            if row["repo_path"] == name:
+        for row in telemetry.get_repo_staleness() or []:
+            if isinstance(row, dict) and row.get("repo_path") == name:
                 return Repo(id=strawberry.ID(row["repo_path"]), name=row["repo_path"])
         return None
 
