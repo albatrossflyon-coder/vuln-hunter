@@ -197,3 +197,11 @@ def test_bad_folders_stop_with_a_clear_message(tmp_path, monkeypatch, capsys):
     assert checkup.main([str(project), "--out", str(out_file)]) == 2
     err = capsys.readouterr().err.lower()
     assert "not a folder" in err
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_the_terminal_says_when_a_scanner_did_not_finish(project, tmp_path, monkeypatch, capsys, failed):
+    findings = [_finding("scanner-failed.semgrep")] if failed else []
+    monkeypatch.setattr(checkup, "run_full_scan", lambda path: findings)
+    assert checkup.main([str(project), "--out", str(tmp_path / "customer")]) == 0
+    assert ("NOT COMPLETE, did not finish: semgrep" in capsys.readouterr().out) is failed

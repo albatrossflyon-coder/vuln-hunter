@@ -233,6 +233,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         return 2
 
     print(f"Findings: {summary['finding_count']}")
+    missing = [name for name in all_scanners.FULL_SCAN_SCANNERS if name not in summary["scanners_ran"]]
+    if missing:
+        print(f"NOT COMPLETE, did not finish: {', '.join(missing)}. Fix that and run again before you send it.")
     print(f"Report: {summary['report_path']}")
     if summary["counts"] is not None:
         counts = summary["counts"]
