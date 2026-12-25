@@ -1,4 +1,4 @@
-"""Plain CLI entrypoint over the same core all_scanners.py functions main.py
+"""Plain CLI entrypoint over the same all_scanners.py functions main.py
 (REST) and mcp_server.py (MCP tools) already call -- a third thin adapter,
 not a fourth scanning implementation.
 
@@ -18,14 +18,11 @@ inherit in the first place -- every run is a fresh, isolated process.
 
 import argparse
 import json
-import re
-import subprocess
 import sys
 import datetime as _dt
 from pathlib import Path
 
 from dotenv import load_dotenv
-
 load_dotenv(Path(__file__).parent / ".env")
 
 import ignore_store
@@ -48,18 +45,16 @@ def _print_findings(findings, as_json: bool) -> None:
         print(f"  {f['message']}\n")
 
 
-def _git_head_sha(repo_path: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", repo_path, "rev-parse", "HEAD"],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"cannot read git HEAD for {repo_path}: {result.stderr.strip()}")
-    return result.stdout.strip()[:12]
-
-
-def _today_utc() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+def _format_scan_time(value) -> str:
+    """Format a scan row's end_time (epoch seconds) for the report."""
+    if value in (None, ""):
+        return "date not recorded"
+    try:
+        return _dt.datetime.fromtimestamp(
+            float(value), _dt.timezone.utc
+        ).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError, OSError):
+        return str(value)
 
 
 def _handle_report(args) -> None:
@@ -68,11 +63,16 @@ def _handle_report(args) -> None:
         print(f"Error: scan {args.after_scan_id} not found.", file=sys.stderr)
         sys.exit(1)
 
+    # Guard against missing repo_path
+    repo = after.get("repo_path")
+    if not repo:
+        print(f"Error: scan {args.after_scan_id} has no repo_path.", file=sys.stderr)
+        sys.exit(1)
+
     # Issue 3: Check that both scans are of the same repository
-    repo = after["repo_path"]
     if args.before_scan_id:
         before = telemetry.get_scan(args.before_scan_id)
-        if before is not None and before["repo_path"] != repo:
+        if before is not None and before.get("repo_path") != repo:
             print(f"Error: before and after scans must belong to the same repository.", file=sys.stderr)
             sys.exit(1)
 
@@ -83,11 +83,19 @@ def _handle_report(args) -> None:
     else:
         after_commit = "commit not recorded"
 
-    after_date = args.date if args.date else (after.get("end_time") or _today_utc())
+    # The date comes from the scan row, never from today's clock.
+    after_date = args.date if args.date else _format_scan_time(after.get("end_time"))
+
+    # Check that the after scan is COMPLETED
+    after_status = after.get("status", "")
+    if after_status != "COMPLETED":
+        print(f"Error: cannot generate report for scan with status '{after_status}'; only COMPLETED scans are supported.", file=sys.stderr)
+        sys.exit(1)
 
     before_findings = []
     if args.before_scan_id:
         before_findings = telemetry.get_findings_by_scan_id(args.before_scan_id)
+    after_findings = telemetry.get_findings_by_scan_id(args.after_scan_id)
 
     scanners_ran = telemetry.get_scanners_for_scan(args.after_scan_id)
     not_checked = args.not_checked
@@ -102,6 +110,7 @@ def _handle_report(args) -> None:
         scanners_ran=scanners_ran,
         out_path=args.out,
         not_checked=not_checked,
+        after_scan_status=after_status,
     )
     print(f"Report written to {path}")
 
@@ -139,8 +148,8 @@ def main() -> None:
     rep.add_argument("after_scan_id", help="The finished/second scan (from telemetry)")
     rep.add_argument("--before", default="", dest="before_scan_id",
                      help="Earlier scan; findings it had that this scan no longer has are shown as fixed")
-    rep.add_argument("--commit", default="", help="Commit the second scan ran at (default: read from git for the repo)")
-    rep.add_argument("--date", default="", help="Check date shown in the report (default: today UTC)")
+    rep.add_argument("--commit", default="", help="Commit the second scan ran at (default: commit not recorded)")
+    rep.add_argument("--date", default="", help="Date shown in the report (default: the scan row's end_time)")
     rep.add_argument("--out", required=True, help="Where to write the .html report")
     rep.add_argument("--not-checked", action="append", default=None,
                      help="What was NOT checked (repeatable); default: scanners that did not run")
