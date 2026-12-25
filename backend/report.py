@@ -201,6 +201,34 @@ def _short_path(path: Any, repo_path: str) -> str:
     return p
 
 
+# Words found in a rule name -> a heading the owner of the shop understands. First match wins.
+_PLAIN_TITLES = (
+    (("sql",), "A visitor can change the database question"),
+    (("eval", "exec-detected", "code-injection"), "A visitor's text is run as program code"),
+    (("child-process", "child_process", "subprocess", "command", "shell", "os-system"), "A visitor can run commands on the server"),
+    (("secret", "gitleaks", "password", "api-key", "token", "credential"), "A password or key is written in the code"),
+    (("xss", "innerhtml", "direct-response-write", "render-template-string", "raw-html"), "A visitor can put their own script on the page"),
+    (("debug",), "Debug mode is left on"),
+    (("bad_host", "bad-host", "bind", "0-0-0-0"), "The program answers to the whole internet"),
+    (("path-traversal", "sendfile", "path-join"), "A visitor can reach files they should not"),
+    (("ssrf",), "A visitor can make the server open any address"),
+    (("pickle", "deserial", "yaml-load"), "Data from outside is loaded in an unsafe way"),
+    (("csrf",), "Forms can be sent from another site in a user's name"),
+    (("md5", "sha1", "weak-hash", "weak-crypt"), "Old, weak encryption is used"),
+)
+
+
+def _plain_title(rule_id: Any) -> str:
+    """Heading in plain words. An unknown rule falls back to its own last name, made readable."""
+    full = str(rule_id or "").lower()
+    last = full.rsplit(".", 1)[-1]
+    for part in (last, full):
+        for words, title in _PLAIN_TITLES:
+            if any(word in part for word in words):
+                return title
+    return last.replace("-", " ").replace("_", " ").strip().capitalize() or "Something to look at"
+
+
 def generate_report_html(
     before_findings: Iterable[dict[str, Any]],
     after_findings: Iterable[dict[str, Any]],
@@ -270,7 +298,7 @@ def generate_report_html(
         ".fixed{color:#166534;font-weight:600;}.open{color:#b45309;font-weight:600;}"
         "pre{background:#f4f4f4;padding:8px;border-radius:6px;font-size:12px;overflow:auto;white-space:pre-wrap;word-wrap:break-word;}"
         ".loc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#333;}"
-        ".not-checked{color:#b45309;}"
+        ".not-checked{color:#b45309;}.rule{color:#666;font-size:12px;border-bottom:1px solid #e5e5e5;padding-bottom:14px;}"
         "</style></head><body>"
     )
 
@@ -325,7 +353,7 @@ def generate_report_html(
         parts.append("</body></html>")
         return "\n".join(parts)
 
-    for f in ordered:
+    for number, f in enumerate(ordered, 1):
         key = finding_key(f)
         sev = _severity(f)
         rule = _escape(f.get("rule_id", "unknown-rule"))
@@ -356,7 +384,7 @@ def generate_report_html(
             proof = '<span class="open">Still open.</span>'
 
         parts.append(
-            f'<h3>{rule} <span class="badge b-{sev.lower()}">{sev}</span></h3>'
+            f'<h3>{number}. {_escape(_plain_title(f.get("rule_id")))} <span class="badge b-{sev.lower()}">{sev}</span></h3>'
         )
         if message:
             parts.append(f"<p><b>What is wrong:</b> {message}</p>")
@@ -365,8 +393,10 @@ def generate_report_html(
         if fix:
             parts.append(f"<p><b>The fix:</b> {fix}</p>")
         if snippet:
-            parts.append(f"<p><b>Proof (code found):</b></p><pre>{snippet}</pre>")
+            label = "Code found in the first scan" if is_fixed(f) else "Proof (code found)"
+            parts.append(f"<p><b>{label}:</b></p><pre>{snippet}</pre>")
         parts.append(f"<p><b>Status:</b> {proof}</p>")
+        parts.append(f'<p class="rule">Rule for your developer: {rule}</p>')
 
     parts.append("</body></html>")
     return "\n".join(parts)

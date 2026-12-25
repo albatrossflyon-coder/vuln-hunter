@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Security Findings Report</title>
+<style>body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;margin:24px;color:#111;max-width:960px;}h1{font-size:22px;margin:0 0 4px;}h2{font-size:17px;margin:24px 0 8px;}h3{font-size:15px;margin:20px 0 4px;}.meta{color:#555;font-size:13px;margin-bottom:16px;}table{border-collapse:collapse;width:100%;margin:8px 0;}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;font-size:13px;}th{background:#f4f4f4;}.badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;color:#fff;font-weight:600;}.b-critical{background:#b00020;}.b-high{background:#d97706;}.b-medium{background:#c79100;}.b-low{background:#15803d;}.b-info{background:#64748b;}.fixed{color:#166534;font-weight:600;}.open{color:#b45309;font-weight:600;}pre{background:#f4f4f4;padding:8px;border-radius:6px;font-size:12px;overflow:auto;white-space:pre-wrap;word-wrap:break-word;}.loc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#333;}.not-checked{color:#b45309;}.rule{color:#666;font-size:12px;border-bottom:1px solid #e5e5e5;padding-bottom:14px;}</style></head><body>
+<p style="margin:0;padding:12px 16px;background:#7a4b00;color:#fff;font-weight:700;text-align:center">SAMPLE, made up shop. The mistakes in it were planted on purpose.</p>
+<h1>Security Findings Report</h1>
+<div class="meta">Generated: 2026-12-25 UTC &nbsp;|&nbsp; Scan: sample &nbsp;|&nbsp; Commit: fixed-copy &nbsp;|&nbsp; Repository: made-up-shop</div>
+<h2>Severity summary</h2>
+<table><tr><th>Severity</th><th>Still open</th><th>Fixed</th></tr>
+<tr><td><span class="badge b-high">HIGH</span></td><td>3</td><td>2</td></tr>
+<tr><td><span class="badge b-medium">MEDIUM</span></td><td>4</td><td>1</td></tr>
+<tr><td><b>Total</b></td><td><b>7</b></td><td><b>3</b></td></tr></table>
+<h2>What was scanned</h2>
+<ul>
+<li>Static code analysis (semgrep)</li>
+<li>Secrets committed to git history (gitleaks)</li>
+</ul>
+<h2>What was NOT checked</h2>
+<ul class="not-checked">
+<li>Not run: outside packages with known holes</li>
+<li>Not run: how the shop&#x27;s own rules work, such as prices and logins</li>
+<li>Not run: the server and hosting</li>
+</ul>
+<p>This report covers the checks listed above only. It does not cover running-system behaviour, infrastructure or cloud configuration, or third-party services unless a scanner above explicitly does so.</p>
+<h2>Findings</h2>
+<h3>1. A visitor can run commands on the server <span class="badge b-high">HIGH</span></h3>
+<p><b>What is wrong:</b> Detected calls to child_process from a function argument `req`. This could lead to a command injection if the input is user controllable. Try to avoid calls to child_process, and if it is needed ensure user input is correctly sanitized or sandboxed. </p>
+<p><b>How bad and why:</b> This could be exploitable and may expose data or let an attacker run code.</p>
+<p><b>Where:</b> <span class="loc">server.js:7</span></p>
+<p><b>Proof (code found):</b></p><pre>4: const app = express();
+5: 
+6: app.get(&quot;/label&quot;, (req, res) =&gt; {
+7:   exec(&quot;print-label &quot; + req.query.order, () =&gt; res.send(&quot;printed&quot;));
+8: });
+9: 
+10: app.get(&quot;/hello&quot;, (req, res) =&gt; {</pre>
+<p><b>Status:</b> <span class="open">Still open.</span></p>
+<p class="rule">Rule for your developer: javascript.lang.security.detect-child-process.detect-child-process</p>
+<h3>2. A visitor&#x27;s text is run as program code <span class="badge b-high">HIGH</span></h3>
+<p><b>What is wrong:</b> Detected user data flowing into eval. This is code injection and should be avoided.</p>
+<p><b>How bad and why:</b> This could be exploitable and may expose data or let an attacker run code.</p>
+<p><b>Where:</b> <span class="loc">app.py:28</span></p>
+<p><b>Proof (code found):</b></p><pre>25: 
+26: @app.route(&quot;/discount&quot;)
+27: def discount():
+28:     return {&quot;price&quot;: eval(request.args.get(&quot;formula&quot;, &quot;0&quot;))}
+29: 
+30: 
+31: if __name__ == &quot;__main__&quot;:</pre>
+<p><b>Status:</b> <span class="open">Still open.</span></p>
+<p class="rule">Rule for your developer: python.flask.security.injection.user-eval.eval-injection</p>
+<h3>3. A visitor can run commands on the server <span class="badge b-high">HIGH</span></h3>
+<p><b>What is wrong:</b> Found &#x27;subprocess&#x27; function &#x27;run&#x27; with &#x27;shell=True&#x27;. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use &#x27;shell=False&#x27; instead.</p>
+<p><b>How bad and why:</b> This could be exploitable and may expose data or let an attacker run code.</p>
+<p><b>Where:</b> <span class="loc">app.py:22</span></p>
+<p><b>Code found in the first scan:</b></p><pre>19: @app.route(&quot;/invoice&quot;)
+20: def invoice():
+21:     number = request.args.get(&quot;number&quot;, &quot;&quot;)
+22:     subprocess.run(&quot;make-invoice &quot; + number, shell=True)
+23:     return {&quot;ok&quot;: True}
+24: 
+25: </pre>
+<p><b>Status:</b> <span class="fixed">Fixed, checked again on 2026-12-25 at commit fixed-copy.</span></p>
+<p class="rule">Rule for your developer: python.lang.security.audit.subprocess-shell-true.subprocess-shell-true</p>
+<h3>4. A visitor can run commands on the server <span class="badge b-high">HIGH</span></h3>
+<p><b>What is wrong:</b> child_process with request data - command injection risk, use sandboxed input</p>
+<p><b>How bad and why:</b> This could be exploitable and may expose data or let an attacker run code.</p>
+<p><b>Where:</b> <span class="loc">server.js:7</span></p>
+<p><b>Proof (code found):</b></p><pre>4: const app = express();
+5: 
+6: app.get(&quot;/label&quot;, (req, res) =&gt; {
+7:   exec(&quot;print-label &quot; + req.query.order, () =&gt; res.send(&quot;printed&quot;));
+8: });
+9: 
+10: app.get(&quot;/hello&quot;, (req, res) =&gt; {</pre>
+<p><b>Status:</b> <span class="open">Still open.</span></p>
+<p class="rule">Rule for your developer: rules.child-process-with-request-data</p>
+<h3>5. A visitor can change the database question <span class="badge b-high">HIGH</span></h3>
+<p><b>What is wrong:</b> SQL query built via string concatenation or f-string with a variable, then passed to execute(). This allows SQL injection if the variable comes from user input. Use parameterized queries instead: cursor.execute(&quot;... WHERE x = ?&quot;, (value,))
+</p>
+<p><b>How bad and why:</b> This could be exploitable and may expose data or let an attacker run code.</p>
+<p><b>Where:</b> <span class="loc">app.py:15</span></p>
+<p><b>Code found in the first scan:</b></p><pre>12: def orders():
+13:     db = sqlite3.connect(&quot;shop.db&quot;)
+14:     customer = request.args.get(&quot;customer&quot;, &quot;&quot;)
+15:     rows = db.execute(f&quot;SELECT * FROM orders WHERE customer = &#x27;{customer}&#x27;&quot;).fetchall()
+16:     return {&quot;orders&quot;: rows}
+17: 
+18: </pre>
+<p><b>Status:</b> <span class="fixed">Fixed, checked again on 2026-12-25 at commit fixed-copy.</span></p>
+<p class="rule">Rule for your developer: rules.sql-injection-string-concat</p>
+<h3>6. A visitor&#x27;s text is run as program code <span class="badge b-medium">MEDIUM</span></h3>
+<p><b>What is wrong:</b> Found user data in a call to &#x27;eval&#x27;. This is extremely dangerous because it can enable an attacker to execute arbitrary remote code on the system. Instead, refactor your code to not use &#x27;eval&#x27; and instead use a safe library for the specific functionality you need.</p>
+<p><b>How bad and why:</b> This weakens the application&#x27;s defences and could be exploited under the right conditions.</p>
+<p><b>Where:</b> <span class="loc">app.py:28</span></p>
+<p><b>Proof (code found):</b></p><pre>25: 
+26: @app.route(&quot;/discount&quot;)
+27: def discount():
+28:     return {&quot;price&quot;: eval(request.args.get(&quot;formula&quot;, &quot;0&quot;))}
+29: 
+30: 
+31: if __name__ == &quot;__main__&quot;:</pre>
+<p><b>Status:</b> <span class="open">Still open.</span></p>
+<p class="rule">Rule for your developer: python.django.security.injection.code.user-eval.user-eval</p>
+<h3>7. The program answers to the whole internet <span class="badge b-medium">MEDIUM</span></h3>
+<p><b>What is wrong:</b> Running flask app with host 0.0.0.0 could expose the server publicly.</p>
+<p><b>How bad and why:</b> This weakens the application&#x27;s defences and could be exploited under the right conditions.</p>
+<p><b>Where:</b> <span class="loc">app.py:32</span></p>
+<p><b>Proof (code found):</b></p><pre>29: 
+30: 
+31: if __name__ == &quot;__main__&quot;:
+32:     app.run(host=&quot;0.0.0.0&quot;, debug=True)</pre>
+<p><b>Status:</b> <span class="open">Still open.</span></p>
+<p class="rule">Rule for your developer: python.flask.security.audit.app-run-param-config.avoid_app_run_with_bad_host</p>
+<h3>8. Debug mode is left on <span class="badge b-medium">MEDIUM</span></h3>
+<p><b>What is wrong:</b> Detected Flask app with debug=True. Do not deploy to production with this flag enabled as it will leak sensitive information. Instead, consider using Flask configuration variables or setting &#x27;debug&#x27; using system environment variables.</p>
+<p><b>How bad and why:</b> This weakens the application&#x27;s defences and could be exploited under the right conditions.</p>
+<p><b>Where:</b> <span class="loc">app.py:32</span></p>
+<p><b>Proof (code found):</b></p><pre>29: 
+30: 
+31: if __name__ == &quot;__main__&quot;:
+32:     app.run(host=&quot;0.0.0.0&quot;, debug=True)</pre>
+<p><b>Status:</b> <span class="open">Still open.</span></p>
+<p class="rule">Rule for your developer: python.flask.security.audit.debug-enabled.debug-enabled</p>
+<h3>9. A visitor&#x27;s text is run as program code <span class="badge b-medium">MEDIUM</span></h3>
+<p><b>What is wrong:</b> Detected the use of eval(). eval() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.</p>
+<p><b>How bad and why:</b> This weakens the application&#x27;s defences and could be exploited under the right conditions.</p>
+<p><b>Where:</b> <span class="loc">app.py:28</span></p>
+<p><b>Proof (code found):</b></p><pre>25: 
+26: @app.route(&quot;/discount&quot;)
+27: def discount():
+28:     return {&quot;price&quot;: eval(request.args.get(&quot;formula&quot;, &quot;0&quot;))}
+29: 
+30: 
+31: if __name__ == &quot;__main__&quot;:</pre>
+<p><b>Status:</b> <span class="open">Still open.</span></p>
+<p class="rule">Rule for your developer: python.lang.security.audit.eval-detected.eval-detected</p>
+<h3>10. A password or key is written in the code <span class="badge b-medium">MEDIUM</span></h3>
+<p><b>What is wrong:</b> A variable with a name suggesting a secret/API key is assigned a hardcoded string literal. Secrets should be loaded from environment variables or a secret manager, never committed to source.
+</p>
+<p><b>How bad and why:</b> This weakens the application&#x27;s defences and could be exploited under the right conditions.</p>
+<p><b>Where:</b> <span class="loc">app.py:8</span></p>
+<p><b>Code found in the first scan:</b></p><pre>5: from flask import Flask, request
+6: 
+7: app = Flask(__name__)
+8: PAYMENT_API_KEY=***
+9: 
+10: 
+11: @app.route(&quot;/orders&quot;)</pre>
+<p><b>Status:</b> <span class="fixed">Fixed, checked again on 2026-12-25 at commit fixed-copy.</span></p>
+<p class="rule">Rule for your developer: rules.hardcoded-secret-assignment</p>
+</body></html>

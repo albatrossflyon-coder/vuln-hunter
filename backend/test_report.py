@@ -345,3 +345,12 @@ if __name__ == "__main__":
     test_finding_key_is_stable_across_line_movements()
     test_cli_end_to_end()
     print("All report tests passed.")
+
+
+def test_headings_are_plain_words_and_the_rule_name_stays_for_the_developer():
+    from report import _plain_title
+    assert _plain_title("backend.rules.sql-injection-string-concat") == "A visitor can change the database question"
+    assert _plain_title("python.flask.security.injection.user-eval.eval-injection") == "A visitor's text is run as program code"
+    assert _plain_title("javascript.lang.security.detect-child-process.detect-child-process") == "A visitor can run commands on the server"
+    assert _plain_title("some.pack.odd-new_thing") == "Odd new thing"
+    assert _plain_title(None) == "Something to look at"
