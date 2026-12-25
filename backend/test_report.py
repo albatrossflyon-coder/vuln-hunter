@@ -171,6 +171,17 @@ def test_script_tags_escaped():
         "the <script> tag should be HTML-escaped as &lt;script&gt;"
 
 
+def test_mask_secrets_no_secret_leaks_with_colon():
+    """mask_secrets must not leak secret values. _SECRET_RE on line 124 once
+    included m.group(4) (the full secret value) after the mask, which the
+    reviewer caught. access_key: is not covered by _SECRET_ENV_RE, so the leak
+    from _SECRET_RE shows through the whole pipeline unless it is fixed."""
+    secret = "abcdef0123456789abcdef0123456789abcdef0123"
+    masked = mask_secrets(f'access_key: "{secret}"')
+    assert secret not in masked, f"mask_secrets leaks the secret: {masked!r}"
+    assert "****" in masked, "the value should be masked with ****"
+
+
 def test_no_before_scan_shows_still_open():
     """With no before scan, every finding is Still open -- we never claim
     fixed without a second scan."""

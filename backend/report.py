@@ -121,7 +121,7 @@ def mask_secrets(text: str) -> str:
         out = re.sub(pattern, "***", out)
 
     # Original secret regex - API keys, passwords, tokens in source code
-    out = _SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}****{m.group(4)}", out)
+    out = _SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}****", out)
 
     # Env-var style: API_KEY=value or SECRET=value
     out = _SECRET_ENV_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}****", out)
