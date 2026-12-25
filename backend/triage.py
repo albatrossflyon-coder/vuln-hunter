@@ -201,6 +201,7 @@ wrapper, no text before or after it:
 
 def _parse_json_response(text: str) -> Dict[str, Any]:
     """Claude sometimes wraps JSON in ```json fences despite instructions not to. Strip them."""
+    text = text or ""
     stripped = text.strip()
     if stripped.startswith("```"):
         stripped = stripped.split("\n", 1)[1] if "\n" in stripped else stripped
