@@ -414,11 +414,12 @@ def reconcile_stale(timeout_sec: int = STALL_TIMEOUT_SEC) -> int:
                 if alive
                 else "mcp_server.py process no longer running -- scan lost with it"
             )
-            conn.execute(
-                "UPDATE scans SET status = ?, end_time = ?, duration_sec = ?, error_reason = ? WHERE scan_id = ?",
+            cursor = conn.execute(
+                "UPDATE scans SET status = ?, end_time = ?, duration_sec = ?, error_reason = ? "
+                "WHERE scan_id = ? AND status = 'RUNNING'",
                 (status, now, now - row["start_time"], reason, row["scan_id"]),
             )
-            resolved += 1
+            resolved += cursor.rowcount
     return resolved
 
 
