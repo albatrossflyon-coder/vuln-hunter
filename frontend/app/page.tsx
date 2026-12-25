@@ -38,6 +38,7 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ignoring, setIgnoring] = useState<string | null>(null);
+  const [deepReview, setDeepReview] = useState(false);
 
   async function ignoreFinding(f: Finding) {
     setIgnoring(f.fingerprint);
@@ -71,10 +72,16 @@ export default function Home() {
     setFindings(null);
 
     try {
-      const res = await fetch(`${API_URL}/scan`, {
+      // Off keeps the full-repository /scan call exactly as it was. On uses
+      // /scan/diff, the only endpoint that understands deep_review.
+      const endpoint = deepReview ? "/scan/diff" : "/scan";
+      const body = deepReview
+        ? { repo_path: path, deep_review: true }
+        : { repo_path: path };
+      const res = await fetch(`${API_URL}${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repo_path: path }),
+        body: JSON.stringify(body),
       });
 
       if (!res.ok) {
@@ -123,8 +130,27 @@ export default function Home() {
           value={repoPath}
           onChange={(e) => setRepoPath(e.target.value)}
           disabled={loading}
-          suppressHydrationWarning
-        />
+          suppressHydrationWarning />
+        {/* Toggle is OUTSIDE the input tag */}
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            type="checkbox"
+            id="deep-review"
+            name="deep_review"
+            checked={deepReview}
+            onChange={(e) => setDeepReview(e.target.checked)}
+            className="w-4 h-4"
+          />
+          <label htmlFor="deep-review" className="text-sm">
+            Deep review: an AI model checks each changed file, code is sent to it
+          </label>
+        </div>
+        {deepReview && (
+          <p className="mt-1 text-xs text-purple-400">
+            Only changed files are checked, with a second AI pass for
+            business-logic issues.
+          </p>
+        )}
         <button
           onClick={runScan}
           disabled={loading || !repoPath.trim()}
