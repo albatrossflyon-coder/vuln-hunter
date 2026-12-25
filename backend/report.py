@@ -201,6 +201,8 @@ def _short_path(path: Any, repo_path: str) -> str:
     """Path inside the scanned repo, so our own folder names never reach a customer."""
     p = str(path or "").replace("\\", "/")
     root = str(repo_path or "").replace("\\", "/").rstrip("/")
+    if root and p.lower() == root.lower():
+        return ""
     if root and p.lower().startswith(root.lower() + "/"):
         return p[len(root) + 1:]
     return p
