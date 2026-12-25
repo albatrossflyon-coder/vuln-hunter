@@ -18,7 +18,7 @@ type Summary = {
   p90_near_timeout: boolean;
   scanner_volumes: Record<string, number>;
   silent_zero_scanners: string[];
-  severity_breakdown: { critical: number; high: number; medium: number; low: number };
+  severity_breakdown: { critical: number; high: number; medium: number; low: number; unknown: number };
   fp_rate: number;
   stopper_bugs_count: number;
   mcp_process_count: number;
@@ -200,12 +200,13 @@ function RadialGauge({
 }
 
 function SeverityBar({ sev }: { sev: Summary["severity_breakdown"] }) {
-  const total = sev.critical + sev.high + sev.medium + sev.low;
+  const total = sev.critical + sev.high + sev.medium + sev.low + sev.unknown;
   const segs: [string, number, string][] = [
     ["critical", sev.critical, COLOR.critical],
     ["high", sev.high, COLOR.serious],
     ["medium", sev.medium, COLOR.warning],
     ["low", sev.low, COLOR.good],
+    ["unknown", sev.unknown, COLOR.grid],
   ];
   return (
     <div>

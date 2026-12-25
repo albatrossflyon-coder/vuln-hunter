@@ -185,9 +185,15 @@ def init_db() -> None:
             critical_count INTEGER NOT NULL DEFAULT 0,
             high_count INTEGER NOT NULL DEFAULT 0,
             medium_count INTEGER NOT NULL DEFAULT 0,
-            low_count INTEGER NOT NULL DEFAULT 0
+            low_count INTEGER NOT NULL DEFAULT 0,
+            unknown_count INTEGER NOT NULL DEFAULT 0
         );
         """)
+        # Existing DB created before unknown_count existed: add the column once.
+        try:
+            conn.execute("ALTER TABLE scanner_metrics ADD COLUMN unknown_count INTEGER NOT NULL DEFAULT 0;")
+        except sqlite3.OperationalError:
+            pass
         _create_findings(conn)
         conn.execute("""
         CREATE TABLE IF NOT EXISTS events (
@@ -315,15 +321,20 @@ def record_scan_results(scan_id: str, invoked_scanners: List[str], findings: Lis
 
     with _connect() as conn:
         for scanner_name, items in buckets.items():
-            sev = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+            sev = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}
             for f in items:
-                key = (f.get("exploitability") or "").lower()
-                if key in sev:
-                    sev[key] += 1
+                # One bucket per finding: exploitability, else severity, else unknown.
+                bucket = (f.get("exploitability") or f.get("severity") or "unknown").lower()
+                # semgrep says ERROR, WARNING, INFO
+                bucket = {"error": "high", "warning": "medium", "info": "low"}.get(bucket, bucket)
+                if bucket in sev:
+                    sev[bucket] += 1
+                else:
+                    sev["unknown"] += 1
             conn.execute(
-                "INSERT INTO scanner_metrics (scan_id, scanner_name, findings_count, critical_count, high_count, medium_count, low_count) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (scan_id, scanner_name, len(items), sev["critical"], sev["high"], sev["medium"], sev["low"]),
+                "INSERT INTO scanner_metrics (scan_id, scanner_name, findings_count, critical_count, high_count, medium_count, low_count, unknown_count) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (scan_id, scanner_name, len(items), sev["critical"], sev["high"], sev["medium"], sev["low"], sev["unknown"]),
             )
 
         now = time.time()
@@ -431,6 +442,7 @@ def get_telemetry_summary(hours: int = 24) -> Dict[str, Any]:
                    SUM(sm.findings_count) total_findings,
                    SUM(sm.critical_count) critical, SUM(sm.high_count) high,
                    SUM(sm.medium_count) medium, SUM(sm.low_count) low,
+                   SUM(sm.unknown_count) unknown_count,
                    COUNT(*) scan_count
             FROM scanner_metrics sm JOIN scans s ON sm.scan_id = s.scan_id
             WHERE s.start_time >= ? GROUP BY sm.scanner_name
@@ -438,12 +450,13 @@ def get_telemetry_summary(hours: int = 24) -> Dict[str, Any]:
             (cutoff,),
         ).fetchall()
         scanner_volumes = {r["scanner_name"]: r["total_findings"] for r in scanner_rows}
-        severity = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+        severity = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}
         for r in scanner_rows:
             severity["critical"] += r["critical"] or 0
             severity["high"] += r["high"] or 0
             severity["medium"] += r["medium"] or 0
             severity["low"] += r["low"] or 0
+            severity["unknown"] += r["unknown_count"] or 0
 
         silent_zero = [
             r["scanner_name"] for r in scanner_rows

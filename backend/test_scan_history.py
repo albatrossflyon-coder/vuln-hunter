@@ -63,3 +63,74 @@ def test_crashed_scan_is_counted(db, tmp_path):
     summary = telemetry.get_telemetry_summary()
     flat = str(summary)
     assert summary["completed"] == 1 and summary["crashed"] == 1, flat
+
+
+def test_preexisting_db_without_unknown_count_column(db):
+    """Old scanner_metrics table without unknown_count column boots and records cleanly."""
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE scans (scan_id TEXT PRIMARY KEY, repo_path TEXT NOT NULL, tool TEXT NOT NULL, "
+                 "status TEXT CHECK(status IN ('RUNNING','COMPLETED','FAILED','HUNG','CRASHED')) NOT NULL, "
+                 "start_time REAL NOT NULL, end_time REAL, duration_sec REAL, repo_size_bytes INTEGER, "
+                 "language_mix TEXT, error_reason TEXT, progress_step INTEGER DEFAULT 0, "
+                 "progress_total INTEGER DEFAULT 0, current_scanner TEXT)")
+    conn.execute("CREATE TABLE scanner_metrics (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                 "scan_id TEXT NOT NULL, scanner_name TEXT NOT NULL, findings_count INTEGER NOT NULL DEFAULT 0, "
+                 "critical_count INTEGER NOT NULL DEFAULT 0, high_count INTEGER NOT NULL DEFAULT 0, "
+                 "medium_count INTEGER NOT NULL DEFAULT 0, low_count INTEGER NOT NULL DEFAULT 0)")
+    conn.commit()
+    conn.close()
+    # init_db must add the missing column without crashing
+    telemetry.init_db()
+    # record_scan_results must insert unknown_count without a missing-column crash
+    scan(str(db))
+
+
+def test_severity_buckets_sum_to_total_findings(db, tmp_path):
+    """critical + high + medium + low + unknown = total_findings; no double counting."""
+    telemetry.init_db()
+    findings = [
+        {"rule_id": "trivy.m1", "path": "a.go", "start_line": 1, "end_line": 2,
+         "matched_code": "x", "severity": "CRITICAL", "exploitability": None},
+        {"rule_id": "trivy.m2", "path": "a.go", "start_line": 3, "end_line": 4,
+         "matched_code": "x", "severity": "HIGH", "exploitability": None},
+        {"rule_id": "trivy.m3", "path": "a.go", "start_line": 5, "end_line": 6,
+         "matched_code": "x", "severity": "MEDIUM", "exploitability": None},
+        {"rule_id": "trivy.m4", "path": "a.go", "start_line": 7, "end_line": 8,
+         "matched_code": "x", "severity": "LOW", "exploitability": None},
+        {"rule_id": "trivy.m5", "path": "a.go", "start_line": 9, "end_line": 10,
+         "matched_code": "x", "severity": None, "exploitability": None},
+        # exploitability + severity both set: must count in exactly one bucket
+        {"rule_id": "trivy.m6", "path": "a.go", "start_line": 11, "end_line": 12,
+         "matched_code": "x", "severity": "HIGH", "exploitability": "high"},
+    ]
+    sid = telemetry.start_scan(str(tmp_path), "test")
+    telemetry.record_scan_results(sid, ["trivy"], findings)
+    telemetry.complete_scan(sid)
+    with telemetry._connect() as conn:
+        row = conn.execute(
+            "SELECT critical_count, high_count, medium_count, low_count, unknown_count, findings_count "
+            "FROM scanner_metrics WHERE scan_id = ?", (sid,)
+        ).fetchone()
+    critical, high, medium, low, unknown, total = (row[0], row[1], row[2], row[3], row[4], row[5])
+    assert total == len(findings), f"findings_count {total} != {len(findings)}"
+    # one bucket per finding, no double counting
+    assert critical + high + medium + low + unknown == total, \
+        (f"sum of buckets {critical}+{high}+{medium}+{low}+{unknown} != total {total}")
+    # specific expectations: m1..m4 land in their severity buckets, m5 in unknown,
+    # m6 (exploitability="high" AND severity="HIGH") lands in high only (no double)
+    assert critical == 1, critical
+    assert high == 2, high   # m2 + m6
+    assert medium == 1, medium
+    assert low == 1, low
+    assert unknown == 1, unknown  # m5
+
+
+def test_semgrep_words_are_counted_as_severities(db, tmp_path):
+    telemetry.init_db()
+    sid = telemetry.start_scan(str(tmp_path), "test")
+    base = {"path": "a.py", "start_line": 1, "end_line": 1, "matched_code": "x"}
+    telemetry.record_scan_results(sid, ["semgrep"], [
+        {**base, "rule_id": f"r{i}", "severity": w} for i, w in enumerate(["ERROR", "WARNING", "INFO"])])
+    with telemetry._connect() as conn:
+        row = conn.execute("SELECT high_count, medium_count, low_count, unknown_count FROM scanner_metrics WHERE scan_id = ?", (sid,)).fetchone()
+    assert tuple(row) == (1, 1, 1, 0)
