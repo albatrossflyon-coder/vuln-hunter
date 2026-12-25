@@ -192,6 +192,15 @@ def _fix(f: dict[str, Any]) -> str:
     return ""
 
 
+def _short_path(path: Any, repo_path: str) -> str:
+    """Path inside the scanned repo, so our own folder names never reach a customer."""
+    p = str(path or "").replace("\\", "/")
+    root = str(repo_path or "").replace("\\", "/").rstrip("/")
+    if root and p.lower().startswith(root.lower() + "/"):
+        return p[len(root) + 1:]
+    return p
+
+
 def generate_report_html(
     before_findings: Iterable[dict[str, Any]],
     after_findings: Iterable[dict[str, Any]],
@@ -224,11 +233,19 @@ def generate_report_html(
         reported.setdefault(finding_key(f), f)
     ordered = sorted(reported.values(), key=_sort_key)
 
-    # Build counts with proper severity mapping and counting
-    counts: dict[str, int] = {}
+    def is_fixed(f: dict[str, Any]) -> bool:
+        """Gone from the finished second scan, and its scanner ran in that scan."""
+        key = finding_key(f)
+        return (
+            key in before_keys and key not in after_keys
+            and after_scan_status == "COMPLETED"
+            and _finding_scanner(f) in scanners_ran
+        )
+
+    # severity -> [still open, fixed]
+    counts: dict[str, list[int]] = {}
     for f in ordered:
-        severity = _severity(f)
-        counts[severity] = counts.get(severity, 0) + 1
+        counts.setdefault(_severity(f), [0, 0])[is_fixed(f)] += 1
 
     if not_checked is None:
         not_checked = [s for s in _SCANNER_LABELS if s not in scanners_ran]
@@ -262,21 +279,22 @@ def generate_report_html(
         f'<div class="meta">Generated: {_escape(after_date)} UTC'
         f" &nbsp;|&nbsp; Scan: {_escape(after_scan_id)}"
         f" &nbsp;|&nbsp; Commit: {_escape(after_commit)}"
-        f" &nbsp;|&nbsp; Repository: {_escape(repo_path)}</div>"
+        f" &nbsp;|&nbsp; Repository: {_escape(str(repo_path or "").replace(chr(92), "/").rstrip("/").rsplit("/", 1)[-1])}</div>"
     )
 
     parts.append("<h2>Severity summary</h2>")
-    parts.append("<table><tr><th>Severity</th><th>Count</th></tr>")
+    parts.append("<table><tr><th>Severity</th><th>Still open</th><th>Fixed</th></tr>")
     for sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"):
-        n = counts.get(sev, 0)
+        n = counts.get(sev)
         if n:
             parts.append(
-                f'<tr><td><span class="badge b-{sev.lower()}">{sev}</span></td><td>{n}</td></tr>'
+                f'<tr><td><span class="badge b-{sev.lower()}">{sev}</span></td><td>{n[0]}</td><td>{n[1]}</td></tr>'
             )
     extra_sev = sorted(k for k in counts if k not in _SEVERITY_ORDER)
     for sev in extra_sev:
-        parts.append(f'<tr><td>{_escape(sev)}</td><td>{counts[sev]}</td></tr>')
-    parts.append(f"<tr><td><b>Total</b></td><td><b>{len(ordered)}</b></td></tr></table>")
+        parts.append(f'<tr><td>{_escape(sev)}</td><td>{counts[sev][0]}</td><td>{counts[sev][1]}</td></tr>')
+    fixed = sum(n[1] for n in counts.values())
+    parts.append(f"<tr><td><b>Total</b></td><td><b>{len(ordered) - fixed}</b></td><td><b>{fixed}</b></td></tr></table>")
 
     parts.append("<h2>What was scanned</h2>")
     if scanners_ran:
@@ -313,7 +331,7 @@ def generate_report_html(
         rule = _escape(f.get("rule_id", "unknown-rule"))
         message = _clean(f.get("message", ""))
         why = _clean(_why(f))
-        file_path = _escape(f.get("file") or f.get("path") or "")
+        file_path = _escape(_short_path(f.get("file") or f.get("path"), repo_path))
         line = f.get("line", f.get("start_line"))
         loc = f"{file_path}:{line}" if line not in (None, "") else file_path
         fix = _clean(_fix(f))
@@ -327,9 +345,7 @@ def generate_report_html(
         # Issue 3: 'Fixed, checked again' only when the finding is in before but not in after,
         # AND the scanner that found it is in scanners_ran
         if key in before_keys and key not in after_keys:
-            # Only show "Fixed" if the scanner that found it ran in the after scan
-            scanner_name = _finding_scanner(f)
-            if after_scan_status == "COMPLETED" and scanner_name in scanners_ran:
+            if is_fixed(f):
                 proof = (
                     f'<span class="fixed">Fixed, checked again on {_escape(after_date)} '
                     f"at commit {_escape(after_commit)}.</span>"

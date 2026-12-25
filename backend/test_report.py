@@ -97,6 +97,16 @@ def test_one_fixed_one_still_open():
     assert "MEDIUM" in html_out
 
 
+def test_counts_split_open_and_fixed_and_no_private_paths():
+    root = "C:/Users/someone/work/shop"
+    a = {"rule_id": "sql", "severity": "ERROR", "file": "C:\\Users\\someone\\work\\shop\\app.py", "line": 8, "snippet": "x"}
+    b = {"rule_id": "shell", "severity": "ERROR", "file": root + "/run.py", "line": 12, "snippet": "y"}
+    out = generate_report_html([a, b], [b], root, "s2", "abc", "2026-01-15", ["semgrep"])
+    assert "HIGH</span></td><td>1</td><td>1</td>" in out
+    assert "<b>Total</b></td><td><b>1</b></td><td><b>1</b></td>" in out
+    assert "someone" not in out and "app.py:8" in out and "run.py:12" in out
+
+
 def test_planted_key_never_shows_in_full():
     """A real-looking API key embedded in the source code must never appear in
     full in the HTML output."""
