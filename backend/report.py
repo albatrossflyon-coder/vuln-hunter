@@ -65,10 +65,11 @@ _SCANNER_LABELS = {
     "gitleaks": "Secrets committed to git history (gitleaks)",
     "pip-audit": "Known CVEs in Python dependencies (pip-audit)",
     "trivy": "Known CVEs in dependency lockfiles (trivy)",
+    "ai-reasoning": "AI business-logic review (ai-reasoning)",
 }
 
 
-_KNOWN_SCANNERS = ("semgrep", "gitleaks", "pip-audit", "trivy")
+_KNOWN_SCANNERS = ("semgrep", "gitleaks", "pip-audit", "trivy", "ai-reasoning")
 
 
 def _severity(f: dict[str, Any]) -> str:

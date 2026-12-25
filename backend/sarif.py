@@ -41,6 +41,9 @@ def to_sarif(findings: List[Dict[str, Any]], tool_name: str = "vuln-hunter") -> 
         except (TypeError, ValueError):
             uri = finding["path"]
 
+        start = int(finding.get("start_line") or 1)
+        end = int(finding.get("end_line") or start)
+
         results.append({
             "ruleId": rule_id,
             "level": EXPLOITABILITY_TO_LEVEL.get(finding.get("exploitability", "unknown"), "note"),
@@ -49,8 +52,8 @@ def to_sarif(findings: List[Dict[str, Any]], tool_name: str = "vuln-hunter") -> 
                 "physicalLocation": {
                     "artifactLocation": {"uri": uri},
                     "region": {
-                        "startLine": max(finding["start_line"], 1),
-                        "endLine": max(finding["end_line"], finding["start_line"], 1),
+                        "startLine": max(start, 1),
+                        "endLine": max(end, start, 1),
                     },
                 }
             }],

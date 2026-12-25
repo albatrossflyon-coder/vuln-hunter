@@ -192,6 +192,37 @@ def test_mask_secrets_no_secret_leaks_with_colon():
     assert "****" in masked, "the value should be masked with ****"
 
 
+def test_ai_reasoning_not_fixed_when_only_semgrep_ran():
+    """ai-reasoning.business-logic is its own scanner. A re-scan that ran only
+    semgrep never checked it again, so it must not be marked fixed."""
+    before = [
+        {
+            "rule_id": "ai-reasoning.business-logic",
+            "file": "app.py",
+            "path": "app.py",
+            "line": 5,
+            "start_line": 5,
+            "severity": "HIGH",
+            "message": "delete without ownership check",
+            "matched_code": "db.delete(resource_id)",
+            "explanation": "No ownership check before delete.",
+        },
+    ]
+    after = []
+    html_out = generate_report_html(
+        before_findings=before,
+        after_findings=after,
+        repo_path="/repo",
+        after_scan_id="after-1",
+        after_commit="abc1234",
+        after_date="2026-12-25",
+        scanners_ran=["semgrep"],
+    )
+    assert "Fixed, checked again" not in html_out, \
+        "ai-reasoning must not be marked fixed when only semgrep ran"
+    assert "Still open" in html_out
+
+
 def test_no_before_scan_shows_still_open():
     """With no before scan, every finding is Still open -- we never claim
     fixed without a second scan."""

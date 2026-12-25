@@ -124,9 +124,14 @@ def _line_for_package(req_file: Path, package_name: str) -> int:
     needle = package_name.lower()
     for i, line in enumerate(lines):
         stripped = line.strip().lower()
-        if stripped.startswith(needle) and (
-            len(stripped) == len(needle) or not stripped[len(needle)].isalnum()
-        ):
+        if not stripped.startswith(needle):
+            continue
+        # The name must end here: a PEP 508 requirement continues with a
+        # version operator, an extra, a marker, whitespace, or nothing.
+        # "-" and "_" are valid *inside* a name, so without this check
+        # "requests" would match "requests-oauthlib==1.3.1" first.
+        rest = stripped[len(needle):]
+        if not rest or rest[0].isspace() or rest[0] in "=<>!~[;":
             return i + 1
     return 1
 
