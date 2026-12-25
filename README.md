@@ -76,6 +76,49 @@ Persistent per-repo `.vulnhunter-ignore.json`, fingerprinted on the exact matche
 ### Diff-only scanning
 Scans only files changed vs. a ref instead of the whole repo — practical for CI/PR use. Unions `git diff` with `git ls-files --others --exclude-standard` so brand-new, never-`git add`-ed files aren't invisible to it.
 
+### GitHub Action - `vuln-hunter`
+
+A composite GitHub Action (`.github/actions/vuln-hunter/action.yml`) runs vuln-hunter on every PR using semgrep only - no API key needed - and uploads the SARIF results to GitHub Code Scanning.
+
+Use it from another repository:
+
+```yaml
+name: vuln-hunter
+on: pull_request
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: albatrossflyon-coder/vuln-hunter/.github/actions/vuln-hunter@master
+        with:
+          fail-on: warning   # note | warning | error
+```
+
+`fetch-depth: 0` gives the action the full history it needs to diff the pull request against its base ref. The action resolves `origin/<base-ref>` and diffs from its merge base with the checked-out commit. `security-events: write` lets it upload SARIF to GitHub Code Scanning, and `contents: read` is enough to read the checkout.
+
+Steps:
+1. `setup-python` installs Python 3.12.
+2. `pip install semgrep` installs the scanner binary.
+3. `vh_ci.py` runs semgrep on the changed files (via `BASE_REF`) or all files, maps semgrep severity to a SARIF level, and exits 1 if any finding is at or above `--fail-on`. It is resolved from the action's own folder, so the customer repository does not need a copy of the scanner.
+4. `github/codeql-action/upload-sarif@v3` uploads the SARIF to GitHub Code Scanning.
+
+Run the proof locally (from the repo root, with semgrep on `PATH` or `VH_SEMGREP_BIN` set):
+
+```
+python -m pytest backend/test_github_action_proof.py -v
+```
+
+The proof script scans `backend/test_sample/vulnerable.py` (expect exit 1, SARIF 2.1.0 with error+warning findings) and `backend/test_sample/clean.py` (expect exit 0, empty SARIF), asserts no secret value leaks into stdout/stderr/SARIF, and checks `action.yml` itself: every `uses:` line is a known action, `fail-on` has no `type`/`options`, and the scanner script path resolves from the action folder.
+
+
 ### Never-read guarantee for credentials
 `.env`, `*.pem`, `*.key`, `id_rsa`, `credentials.json`, and similar are excluded at three layers — passed as `--exclude` to Semgrep itself (confirmed via Semgrep's own scanned-paths list, not just trusted), a defensive filter on returned findings, and again at the source-snippet read call site. Regression-tested with fake credential fixtures in a temp dir.
 

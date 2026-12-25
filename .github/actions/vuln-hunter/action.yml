@@ -1,0 +1,71 @@
+name: "vuln-hunter PR security scan"
+description: "Scan changed files with semgrep, upload SARIF to Code Scanning, fail at or above a chosen severity. No LLM API key needed."
+
+inputs:
+  base-ref:
+    description: "Git ref to diff against (default: ${{ github.base_ref }})"
+    required: false
+    default: ""
+  fail-on:
+    description: "Minimum SARIF level that fails the check: note | warning | error"
+    required: false
+    default: "warning"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install semgrep
+      run: pip install "semgrep>=1.90.0"
+      shell: bash
+
+    - name: Run vuln-hunter scan
+      env:
+        REPO_PATH: ${{ github.workspace }}
+        BASE_REF: ${{ inputs.base-ref || github.base_ref }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        set -euo pipefail
+        SARIF_OUT="$REPO_PATH/vuln-hunter.sarif"
+        CMD=(python3 "$GITHUB_ACTION_PATH/../../../backend/vh_ci.py"
+             --repo-path "$REPO_PATH"
+             --fail-on "$FAIL_ON"
+             --sarif-out "$SARIF_OUT")
+        if [ -n "$BASE_REF" ]; then
+          if [ -n "$INPUT_BASE_REF" ]; then
+            BASE="$BASE_REF"
+          else
+            BASE="origin/$BASE_REF"
+          fi
+          if ! git -C "$REPO_PATH" rev-parse --verify "$BASE" >/dev/null 2>&1; then
+            echo "::error::Cannot find base ref $BASE"
+            exit 2
+          fi
+          if ! BASE_COMMIT=$(git -C "$REPO_PATH" merge-base "$BASE" HEAD); then
+            echo "::error::Cannot find merge base for $BASE and HEAD"
+            exit 2
+          fi
+          CMD+=(--base-ref "$BASE_COMMIT")
+        fi
+        set +e
+        "${CMD[@]}"
+        EXIT_CODE=$?
+        set -e
+        if [ "$EXIT_CODE" -eq 2 ]; then
+          echo "::error::vuln-hunter scan error (exit 2)"
+          exit 1
+        fi
+        exit "$EXIT_CODE"
+      shell: bash
+
+    - name: Upload SARIF to Code Scanning
+      if: ${{ always() && hashFiles('vuln-hunter.sarif') != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ github.workspace }}/vuln-hunter.sarif
+        category: "vuln-hunter"
