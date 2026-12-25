@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 
@@ -32,6 +33,22 @@ from schema import schema as graphql_schema
 # git binary, so it's equivalent to typing `git clone <url>` yourself. This
 # just blocks the obviously-wrong inputs (local paths, non-git schemes).
 _GIT_URL_RE = re.compile(r"^https?://\S+$")
+
+
+def _clean_scan_url(url: str) -> str:
+    """The address saved in scan history: any login part (user:token@) removed.
+
+    git needs the credentials to clone, but they must never land in telemetry --
+    history shows https://host/owner/repo, not https://user:token@host/owner/repo.
+    """
+    parts = urlsplit(url.strip())
+    if "@" not in parts.netloc:
+        return url.strip()
+    host = parts.hostname or ""
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    return urlunsplit((parts.scheme, host, parts.path, parts.query, parts.fragment))
+
 
 app = FastAPI(title="vuln-hunter", version="0.1.0")
 
@@ -279,7 +296,7 @@ async def scan_url(request: ScanUrlRequest):
         if clone.returncode != 0:
             raise HTTPException(status_code=400, detail=f"git clone failed: {clone.stderr.strip()[:500]}")
 
-        scan_id = telemetry.start_scan(request.url.strip(), tool="rest:/scan/url")
+        scan_id = telemetry.start_scan(_clean_scan_url(request.url), tool="rest:/scan/url")
         try:
             findings = all_scanners.run_full_scan(dest)
         except RuntimeError as e:
