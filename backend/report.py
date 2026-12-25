@@ -79,9 +79,9 @@ def _severity(f: dict[str, Any]) -> str:
 
 
 def _is_gitleaks(f: dict[str, Any]) -> bool:
-    if str(f.get("scanner", "") or "").lower() == "gitleaks":
+    if str(f.get("scanner", "") or "").strip().lower() == "gitleaks":
         return True
-    rule_id = str(f.get("rule_id", "") or "").lower()
+    rule_id = str(f.get("rule_id", "") or "").strip().lower()
     return rule_id == "gitleaks" or rule_id.startswith("gitleaks.")
 
 
