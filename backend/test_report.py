@@ -223,6 +223,22 @@ def test_ai_reasoning_not_fixed_when_only_semgrep_ran():
     assert "Still open" in html_out
 
 
+def test_mask_secrets_hides_three_secret_shapes():
+    """mask_secrets must hide STRIPE_SECRET_KEY, AWS_SECRET_ACCESS_KEY and
+    database URLs, not just api_key/password shapes."""
+    stripe = "rk_live_" + "exampledummyvalue"
+    secret_value = "[REDACTED]"
+    cases = [
+        ('STRIPE_SECRET_KEY = "' + stripe + '"', stripe),
+        ('AWS_SECRET_ACCESS_KEY: "' + secret_value + '"', secret_value),
+        ("postgres://" + secret_value + "@db.internal:5432/app", secret_value),
+        ("redis://:" + secret_value + "@cache.internal:6379", secret_value),
+    ]
+    for text, secret in cases:
+        masked = mask_secrets(text)
+        assert secret not in masked, f"mask_secrets leaks {secret!r}: {masked!r}"
+
+
 def test_no_before_scan_shows_still_open():
     """With no before scan, every finding is Still open -- we never claim
     fixed without a second scan."""

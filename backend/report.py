@@ -35,14 +35,14 @@ _JSON_SECRET_RE = re.compile(
 )
 
 # Web addresses with user:pass@host like http://user:pass@host
-_URL_CRED_RE = re.compile(r"(?i)\b(https?://)[^/\s:@]+:[^@\s/]+@")
+_URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]*(?::[^@\s/]+)?@")
 
 # Authorization: Bearer token
 _AUTH_BEARER_RE = re.compile(r"(?i)Authorization\s*:\s*Bearer\s+\S+")
 
 # DB_PASSWORD=value, GITHUB_TOKEN=value, AWS_SECRET_ACCESS_KEY=value style
 _SERVICE_PASS_RE = re.compile(
-    r"(?i)\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY))\s*=\s*(\S+)"
+    r"(?i)\b([A-Z0-9_]*(?:SECRET_KEY|SECRET_ACCESS_KEY|PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|ACCESS_KEY))\s*[:=]\s*(\S+)"
 )
 
 # Bare token patterns (ghp_, github_pat_, AKIA, sk-, xox)
