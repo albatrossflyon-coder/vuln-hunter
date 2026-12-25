@@ -182,9 +182,14 @@ def _why(f: dict[str, Any]) -> str:
         "LOW": "This is a minor weakness that is hard to exploit but is still worth fixing.",
         "INFO": "This is informational; it does not directly expose the application on its own.",
     }.get(sev, "Severity could not be determined.")
-    extra = f.get("explanation") or f.get("ai_reasoning") or ""
+    extra = ""
+    for key in ("explanation", "ai_reasoning"):
+        value = f.get(key)
+        if isinstance(value, str) and value.strip():
+            extra = value.strip()
+            break
     if extra:
-        return f"{base} {str(extra).strip()}"
+        return f"{base} {extra}"
     return base
 
 
