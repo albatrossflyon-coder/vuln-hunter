@@ -114,7 +114,7 @@ def _create_findings(conn: sqlite3.Connection) -> None:
     """The same finding in two scans is two rows. Up to 2026-12 finding_id alone was the key, so a repeat finding
     left the older scan; such a table is copied over once, in one transaction, keeping every row."""
     conn.execute("BEGIN IMMEDIATE")
-    key = [r["name"] for r in conn.execute("PRAGMA table_info(findings)") if r["pk"]]
+    key = [r[1] for r in conn.execute("PRAGMA table_info(findings)") if r[5]]
     if key == ["finding_id"]:
         conn.execute("ALTER TABLE findings RENAME TO findings_old")
         conn.execute("DROP INDEX IF EXISTS idx_findings_scan_id")
