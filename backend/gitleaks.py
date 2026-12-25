@@ -82,6 +82,8 @@ def run_gitleaks_scan(
         if not report_file.exists() or report_file.stat().st_size == 0:
             return []  # empty report file = no leaks found
         payload = json.loads(report_file.read_text(encoding="utf-8"))
+        if not payload:
+            return []  # null/empty payload = no leaks found
     finally:
         Path(report_path).unlink(missing_ok=True)
 
