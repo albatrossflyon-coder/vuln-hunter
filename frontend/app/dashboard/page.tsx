@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
@@ -386,6 +388,8 @@ type GraphQLFinding = {
   id: string;
   title: string;
   severity: string;
+  path: string;
+  startLine: number;
 };
 
 type GraphQLResult = {
@@ -426,6 +430,8 @@ function ScanDetailsPanel() {
                 id
                 title
                 severity
+                path
+                startLine
               }
             }
           `,
@@ -517,7 +523,10 @@ function ScanDetailsPanel() {
         {status === "error" && <span style={{ color: COLOR.critical }}>&gt; {error}</span>}
         {status === "done" && scanDetails ? (
           <div>
-            <span style={{ color: COLOR.ink }}>Repo: {scanDetails.repoId}, Status: {scanDetails.status}</span>
+            <span style={{ color: COLOR.ink }}>Repo: {scanDetails.repoId}, Status: {scanDetails.status}</span>{" "}
+            <Link href={`/scan/${scanDetails.id}`} style={{ color: COLOR.seqBlue, fontSize: 12 }}>
+              View findings &rarr;
+            </Link>
             {findings.length > 0 ? (
               <span style={{ color: COLOR.ink }}>
                 <br />Total Findings: {findings.length} —{" "}
@@ -539,6 +548,7 @@ function ScanDetailsPanel() {
 }
 
 function ActiveScanBar({ scan }: { scan: ActiveScan }) {
+  const router = useRouter();
   const pct = scan.progress_total > 0 ? Math.round((scan.progress_step / scan.progress_total) * 100) : 0;
   return (
     <motion.div
@@ -546,12 +556,14 @@ function ActiveScanBar({ scan }: { scan: ActiveScan }) {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
+      onClick={() => router.push(`/scan/${scan.scan_id}`)}
       style={{
         background: COLOR.surface,
         border: `1px solid ${COLOR.seqBlue}55`,
         borderRadius: 10,
         padding: "12px 16px",
         marginBottom: 8,
+        cursor: "pointer",
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 6 }}>

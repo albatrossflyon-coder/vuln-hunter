@@ -27,6 +27,8 @@ class Finding:
     scan_id: strawberry.ID
     title: str
     severity: str
+    path: str
+    start_line: int
 
 
 @strawberry.type
@@ -72,6 +74,8 @@ class Query:
                     scan_id=scan_id,
                     title=title,
                     severity=severity,
+                    path=f.get("path", ""),
+                    start_line=f.get("start_line") or 0,
                 )
             )
         return result
