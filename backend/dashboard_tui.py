@@ -80,24 +80,38 @@ class VulnHunterApp(App):
         self.update_telemetry()
 
     def update_telemetry(self) -> None:
-        s = telemetry.get_telemetry_summary(hours=24)
+        s = telemetry.get_telemetry_summary(hours=24) or {}
 
         success = self.query_one("#m-success", MetricCard)
-        success.value_str = f"{s['success_rate']}%"
-        success.subtext_str = f"{s['completed']} ok / {s['hung']} hung / {s['crashed']} crashed"
+        success_rate = s.get("success_rate")
+        success.value_str = f"{success_rate}%" if success_rate is not None else "--"
+        success.subtext_str = (
+            f"{s.get('completed', '--')} ok / {s.get('hung', '--')} hung / {s.get('crashed', '--')} crashed"
+            if s else "--"
+        )
 
         duration = self.query_one("#m-duration", MetricCard)
-        duration.value_str = f"{s['p50_duration_sec']}s / {s['p90_duration_sec']}s"
-        duration.subtext_str = "WARN: p90 near 30min timeout" if s["p90_near_timeout"] else "within budget"
+        p50 = s.get("p50_duration_sec")
+        p90 = s.get("p90_duration_sec")
+        duration.value_str = f"{p50}s / {p90}s" if p50 is not None and p90 is not None else "--"
+        near_timeout = s.get("p90_near_timeout")
+        duration.subtext_str = (
+            ("WARN: p90 near 30min timeout" if near_timeout else "within budget") if near_timeout is not None else "--"
+        )
 
         fp = self.query_one("#m-fp", MetricCard)
-        fp.value_str = f"{s['fp_rate']}%"
-        zero = s["silent_zero_scanners"]
-        fp.subtext_str = f"silent-zero: {', '.join(zero)}" if zero else "no silent-zero scanners"
+        fp_rate = s.get("fp_rate")
+        fp.value_str = f"{fp_rate}%" if fp_rate is not None else "--"
+        zero = s.get("silent_zero_scanners")
+        fp.subtext_str = (
+            f"silent-zero: {', '.join(zero)}" if zero else ("no silent-zero scanners" if zero is not None else "--")
+        )
 
         bugs = self.query_one("#m-bugs", MetricCard)
-        bugs.value_str = str(s["stopper_bugs_count"])
-        bugs.subtext_str = f"mcp processes: {s['mcp_process_count']}"
+        bugs_count = s.get("stopper_bugs_count")
+        bugs.value_str = str(bugs_count) if bugs_count is not None else "--"
+        mcp_count = s.get("mcp_process_count")
+        bugs.subtext_str = f"mcp processes: {mcp_count}" if mcp_count is not None else "--"
 
         for widget in (success, duration, fp, bugs):
             widget.refresh()
@@ -105,11 +119,13 @@ class VulnHunterApp(App):
 
         log = self.query_one(RichLog)
         log.clear()
-        for item in reversed(telemetry.get_recent_events(limit=15)):
-            color = "red" if item["event_type"] == "STOPPER_BUG" else ("yellow" if item["event_type"] in ("WARN", "ERROR") else "white")
-            log.write(f"[{color}][{item['event_type']}][/{color}] {item['component']}: {item['message']}")
-            if item["stack_trace"]:
-                log.write(f"[dim]{item['stack_trace'].strip()}[/dim]")
+        for item in reversed(telemetry.get_recent_events(limit=15) or []):
+            event_type = item.get("event_type") or ""
+            color = "red" if event_type == "STOPPER_BUG" else ("yellow" if event_type in ("WARN", "ERROR") else "white")
+            log.write(f"[{color}][{event_type}][/{color}] {item.get('component') or ''}: {item.get('message') or ''}")
+            stack_trace = str(item.get("stack_trace") or "").strip()
+            if stack_trace:
+                log.write(f"[dim]{stack_trace}[/dim]")
 
     def action_kill_extras(self) -> None:
         pids = telemetry.list_mcp_pids()
