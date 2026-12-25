@@ -9,6 +9,7 @@ line-number-based, so it survives unrelated edits shifting line numbers.
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List
@@ -61,9 +62,22 @@ def load_ignored(repo_path: str) -> Dict[str, Dict[str, Any]]:
 
 
 def add_ignore(repo_path: str, fingerprint_id: str, rule_id: str = "", path: str = "", reason: str = "") -> str:
+    store = _store_path(repo_path)
     ignored = load_ignored(repo_path)
+    if store.exists():
+        try:
+            parsed = json.loads(store.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            parsed = None
+        if not isinstance(parsed, dict):
+            broken = store.with_name(store.name + ".broken")
+            store.rename(broken)
+            print(f"{store} did not hold a JSON object; moved it to {broken}")
+            ignored = {}
     ignored[fingerprint_id] = {"rule_id": rule_id, "path": path, "reason": reason}
-    _store_path(repo_path).write_text(json.dumps(ignored, indent=2), encoding="utf-8")
+    tmp = store.with_name(store.name + ".tmp")
+    tmp.write_text(json.dumps(ignored, indent=2), encoding="utf-8")
+    os.replace(tmp, store)
     return fingerprint_id
 
 
