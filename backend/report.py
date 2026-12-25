@@ -153,7 +153,8 @@ def finding_key(f: dict[str, Any]) -> str:
     so that different secrets don't incorrectly match the same key.
     """
     code = f.get("matched_code") or f.get("snippet") or ""
-    rule_id = f.get("rule_id", "")
+    # None and a missing rule_id must hash the same, not the string "None".
+    rule_id = f.get("rule_id") or ""
     # For gitleaks findings, use the exact matched_code without normalization
     if _is_gitleaks(f):
         norm = code if code else ""
