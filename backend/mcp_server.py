@@ -61,7 +61,22 @@ def _format_findings(findings: List[Dict[str, Any]], ignored_count: int) -> str:
 
     header = f"{len(findings)} finding(s)" + (f", {ignored_count} ignored" if ignored_count else "")
     lines = [header + ":\n"]
-    for f in findings:
+    for raw in findings:
+        # Findings come from several scanners plus the AI review pass, so a
+        # partial or non-dict item must not take down the whole report.
+        f = dict(raw) if isinstance(raw, dict) else {"message": str(raw)}
+        for key, fallback in (
+            ("rule_id", "(unknown rule)"),
+            ("path", "(unknown file)"),
+            ("message", "(no message)"),
+            ("fingerprint", "(no fingerprint)"),
+        ):
+            if not f.get(key):
+                f[key] = fallback
+        if f.get("start_line") is None:
+            f["start_line"] = "?"
+        if f.get("end_line") is None:
+            f["end_line"] = f["start_line"]
         tag = "[AI review]" if f.get("finding_type") == "ai_reasoning" else "[rule]"
         lines.append(
             f"{tag} {f['rule_id']} — {f['path']}:{f['start_line']}-{f['end_line']} "
