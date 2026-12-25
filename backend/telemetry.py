@@ -91,6 +91,7 @@ def scanner_for_rule_id(rule_id: str) -> str:
     see all_scanners.py callers (gitleaks.py/dep_scan.py/trivy_scan.py each
     prefix their rule_id; scanner.py's semgrep findings use the bare
     check_id, no prefix)."""
+    rule_id = str(rule_id or "")
     for prefix in ("gitleaks.", "pip-audit.", "trivy."):
         if rule_id.startswith(prefix):
             return prefix.rstrip(".")
