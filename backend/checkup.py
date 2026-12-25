@@ -12,7 +12,7 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -102,6 +102,10 @@ def _resolve_folders(project_folder: str, out_folder: str) -> tuple[Path, Path]:
 def _run_dir_key(path: Path) -> tuple[str, int, str]:
     match = _DATE_DIR_RE.fullmatch(path.name)
     if not match:
+        return ("", 0, path.name)
+    try:
+        date.fromisoformat(match.group(1))
+    except ValueError:
         return ("", 0, path.name)
     return (match.group(1), int(match.group(2) or "1"), path.name)
 
