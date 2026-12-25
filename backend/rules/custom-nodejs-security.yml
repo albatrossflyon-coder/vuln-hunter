@@ -1,0 +1,133 @@
+rules:
+# 1. eval of request data - Code Injection risk
+  - id: eval-of-request-data
+    languages: [javascript, typescript]
+    mode: taint
+    severity: ERROR
+    message: "eval of request data - do not eval user input, allows code injection"
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $REQ.headers
+    pattern-sinks:
+      - pattern: eval(...)
+
+# 2. child_process with request data - Command Injection risk
+  - id: child-process-with-request-data
+    languages: [javascript, typescript]
+    mode: taint
+    severity: ERROR
+    message: "child_process with request data - command injection risk, use sandboxed input"
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $REQ.headers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: child_process.exec($CMD, ...)
+              - pattern: child_process.execSync($CMD, ...)
+              - pattern: child_process.spawn($CMD, ...)
+              - pattern: exec($CMD, ...)
+              - pattern: execSync($CMD, ...)
+              - pattern: spawn($CMD, ...)
+          - focus-metavariable: $CMD
+
+# 3. SQL injection via string concatenation - SQL Injection risk
+  - id: sql-injection-concat
+    languages: [javascript, typescript]
+    mode: taint
+    severity: ERROR
+    message: "SQL query built with request data via string concatenation or a template, then passed to execute(). This allows SQL injection."
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $REQ.headers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.run($Q, ...)
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.execute($Q, ...)
+          - focus-metavariable: $Q
+
+# 4. innerHTML/dangerouslySetInnerHTML with outside data - XSS risk
+  - id: innerHTML-with-request-data
+    languages: [javascript, typescript]
+    mode: taint
+    severity: ERROR
+    message: "innerHTML or dangerouslySetInnerHTML with outside data - XSS risk, sanitize user input"
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $REQ.headers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $X.innerHTML = $Y
+              - pattern: $X.outerHTML = $Y
+              - pattern: $X.insertAdjacentHTML($POS, $Y)
+              - pattern: '<div dangerouslySetInnerHTML={{__html: $Y}} />'
+          - focus-metavariable: $Y
+
+# 5. path from request - Path Traversal risk
+  - id: path-from-request
+    languages: [javascript, typescript]
+    mode: taint
+    severity: ERROR
+    message: "path constructed from request data - path traversal risk, validate and sanitize path input"
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.body
+      - pattern: $REQ.params
+      - pattern: $REQ.headers
+    pattern-sinks:
+      - pattern-either:
+          - pattern: path.join(...)
+          - pattern: path.resolve(...)
+      - patterns:
+          - pattern-either:
+              - pattern: fs.readFile($PATH, ...)
+              - pattern: fs.readFileSync($PATH, ...)
+              - pattern: fs.createReadStream($PATH, ...)
+          - focus-metavariable: $PATH
+
+# 6. jwt verify off - no algorithms pinned, or decode used in place of verify
+  - id: jwt-verify-off
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "jwt verified without pinned algorithms, or jwt.decode used in place of verify - token can be forged"
+    patterns:
+      - pattern-either:
+          - pattern: jwt.decode(...)
+          - pattern: jwt.verify($TOKEN, $SECRET, ...)
+      - pattern-not: 'jwt.verify($TOKEN, $SECRET, {..., algorithms: ..., ...})'
+
+# 7. CORS star with credentials - Access Control risk
+  - id: cors-star-with-credentials
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "CORS configuration with origin '*' (or true) and credentials enabled - security risk, avoid wildcard origins with credentials"
+    pattern-either:
+      - pattern: 'cors({origin: "*", credentials: true})'
+      - pattern: 'cors({origin: true, credentials: true})'
+      - pattern: 'cors({credentials: true, origin: "*"})'
+      - pattern: 'cors({credentials: true, origin: true})'
+
+# 8. secrets in client code - Hardcoded credentials
+  - id: secrets-in-client-code
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "secrets in client code - do not hardcode credentials"
+    metadata:
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+      owasp: "A07:2021 - Identification and Authentication Failures"
+    patterns:
+      - pattern: $VAR = "$SECRET"
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: ^(sk_live_|sk_test_|AKIA|ghp_|xoxb-)

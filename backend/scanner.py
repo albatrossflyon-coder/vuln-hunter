@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 RULES_DIR = Path(__file__).parent / "rules"
-DEFAULT_CONFIGS = [str(RULES_DIR / "custom-python-security.yml"), "p/security-audit", "p/secrets"]
+DEFAULT_CONFIGS = [str(RULES_DIR / "custom-python-security.yml"), str(RULES_DIR / "custom-nodejs-security.yml"), "p/security-audit", "p/secrets"]
 PHP_CONFIG = "p/php"
 
 # Never read the *contents* of these, regardless of .gitignore state — the whole
