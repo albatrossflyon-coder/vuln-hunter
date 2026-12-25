@@ -52,6 +52,25 @@ type EventLog = {
   timestamp: number;
 };
 
+// The protected read endpoints answer with the full list, or with a
+// totals-only object when SCAN_API_KEY is configured and the request did
+// not present it. The key never reaches the browser, so this page can get
+// either shape and must render both.
+type Limited = { detail?: string };
+type ReposAnswer = RepoStaleness[] | ({ total_repos: number } & Limited);
+type EventsAnswer = EventLog[] | ({ total_events: number } & Limited);
+type ActiveAnswer = ActiveScan[] | ({ total_active_scans: number } & Limited);
+
+function asList<T>(answer: T[] | Limited): T[] {
+  return Array.isArray(answer) ? answer : [];
+}
+
+function totalOf(answer: unknown, key: string): number | null {
+  if (Array.isArray(answer) || typeof answer !== "object" || answer === null) return null;
+  const value = (answer as Record<string, unknown>)[key];
+  return typeof value === "number" ? value : null;
+}
+
 // Validated palette (dataviz skill reference instance) -- dark chart surface only,
 // this is an ops-center dashboard meant to look like one regardless of OS theme.
 const COLOR = {
@@ -586,9 +605,9 @@ function ActiveScanBar({ scan }: { scan: ActiveScan }) {
 
 export default function Dashboard() {
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [repos, setRepos] = useState<RepoStaleness[]>([]);
-  const [events, setEvents] = useState<EventLog[]>([]);
-  const [activeScans, setActiveScans] = useState<ActiveScan[]>([]);
+  const [reposAnswer, setReposAnswer] = useState<ReposAnswer>([]);
+  const [eventsAnswer, setEventsAnswer] = useState<EventsAnswer>([]);
+  const [activeAnswer, setActiveAnswer] = useState<ActiveAnswer>([]);
   const [connError, setConnError] = useState(false);
 
   useEffect(() => {
@@ -603,9 +622,9 @@ export default function Dashboard() {
         ]);
         if (!cancelled) {
           setSummary(s);
-          setRepos(r);
-          setEvents(e);
-          setActiveScans(a);
+          setReposAnswer(r);
+          setEventsAnswer(e);
+          setActiveAnswer(a);
           setConnError(false);
         }
       } catch {
@@ -619,6 +638,13 @@ export default function Dashboard() {
       clearInterval(id);
     };
   }, []);
+
+  const activeScans = asList<ActiveScan>(activeAnswer);
+  const repos = asList<RepoStaleness>(reposAnswer);
+  const events = asList<EventLog>(eventsAnswer);
+  const reposTotal = totalOf(reposAnswer, "total_repos");
+  const eventsTotal = totalOf(eventsAnswer, "total_events");
+  const activeTotal = totalOf(activeAnswer, "total_active_scans");
 
   const successTone = summary ? (summary.success_rate >= 95 ? "good" : summary.success_rate >= 80 ? "warning" : "critical") : undefined;
   const durationTone = summary?.p90_near_timeout ? "warning" : "good";
@@ -650,13 +676,16 @@ export default function Dashboard() {
           )}
         </header>
 
-        {activeScans.length > 0 && (
+        {(activeScans.length > 0 || activeTotal !== null) && (
           <div style={{ marginBottom: 12 }}>
             <AnimatePresence initial={false}>
               {activeScans.map((s) => (
                 <ActiveScanBar key={s.scan_id} scan={s} />
               ))}
             </AnimatePresence>
+            {activeTotal !== null && (
+              <p style={{ color: COLOR.inkMuted, fontSize: 12, margin: 0 }}>Active scan names are hidden ({activeTotal} total)</p>
+            )}
           </div>
         )}
 
@@ -745,13 +774,19 @@ export default function Dashboard() {
                   </td>
                 </tr>
               ))}
-              {repos.length === 0 && (
+              {reposTotal !== null ? (
+                <tr>
+                  <td colSpan={3} style={{ padding: "10px 0", color: COLOR.inkMuted }}>
+                    Repo names are hidden ({reposTotal} total)
+                  </td>
+                </tr>
+              ) : repos.length === 0 ? (
                 <tr>
                   <td colSpan={3} style={{ padding: "10px 0", color: COLOR.inkMuted }}>
                     No scans recorded yet.
                   </td>
                 </tr>
-              )}
+              ) : null}
             </tbody>
           </table>
         </div>
@@ -786,7 +821,11 @@ export default function Dashboard() {
                   )}
                 </motion.div>
               ))}
-              {events.length === 0 && <div style={{ color: COLOR.inkMuted, padding: "8px 0" }}>No events yet.</div>}
+              {eventsTotal !== null ? (
+                <div style={{ color: COLOR.inkMuted, padding: "8px 0" }}>Event names are hidden ({eventsTotal} total)</div>
+              ) : events.length === 0 ? (
+                <div style={{ color: COLOR.inkMuted, padding: "8px 0" }}>No events yet.</div>
+              ) : null}
             </AnimatePresence>
           </div>
         </div>

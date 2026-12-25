@@ -64,11 +64,26 @@ def require_scan_key(x_api_key: str | None = Header(default=None)):
     """Gate the scan-triggering endpoints behind SCAN_API_KEY. Unset locally
     on purpose -- local dev/CLI use stays frictionless. Only the hosted
     instance sets this, so only the hosted instance enforces it. Read-only
-    /telemetry/* and /health stay open regardless -- that's the public demo.
+    /telemetry/* and /ignored stay open, but when the key is configured and
+    the caller does not present it they answer with totals only (no repo
+    names or paths) -- see _key_gated_data.
     """
     expected = os.getenv("SCAN_API_KEY")
     if expected and x_api_key != expected:
         raise HTTPException(status_code=401, detail="Missing or invalid X-API-Key")
+
+
+def _key_gated_data(x_api_key: str | None, full_data, total_field: str):
+    """One rule for the read-only endpoints that can expose scanned repo names.
+
+    Full data when SCAN_API_KEY is unset (local use stays unchanged) or the
+    caller presents the right key. Otherwise a totals-only object: the count
+    under total_field, never the names or paths.
+    """
+    expected = os.getenv("SCAN_API_KEY")
+    if not expected or x_api_key == expected:
+        return full_data
+    return {total_field: len(full_data), "detail": "limited data without API key"}
 
 
 _SCAN_RATE_WINDOW_SECONDS = 3600.0
@@ -381,9 +396,11 @@ async def unignore_finding(fingerprint_id: str, repo_path: str):
 
 
 @app.get("/ignored")
-async def list_ignored(repo_path: str):
+async def list_ignored(repo_path: str, x_api_key: str | None = Header(default=None)):
+    # Resolve before load_ignored on both the totals-only and the full path.
     repo_path = _resolve_repo_dir(repo_path)
-    return ignore_store.load_ignored(repo_path)
+    ignored = ignore_store.load_ignored(repo_path)
+    return _key_gated_data(x_api_key, ignored, "total_ignored")
 
 
 @app.get("/health")
@@ -397,18 +414,18 @@ async def telemetry_summary(hours: int = 24):
 
 
 @app.get("/telemetry/repos")
-async def telemetry_repos():
-    return telemetry.get_repo_staleness()
+async def telemetry_repos(x_api_key: str | None = Header(default=None)):
+    return _key_gated_data(x_api_key, telemetry.get_repo_staleness(), "total_repos")
 
 
 @app.get("/telemetry/events")
-async def telemetry_events(limit: int = 30):
-    return telemetry.get_recent_events(limit=limit)
+async def telemetry_events(limit: int = 30, x_api_key: str | None = Header(default=None)):
+    return _key_gated_data(x_api_key, telemetry.get_recent_events(limit=limit), "total_events")
 
 
 @app.get("/telemetry/active")
-async def telemetry_active():
-    return telemetry.get_active_scans()
+async def telemetry_active(x_api_key: str | None = Header(default=None)):
+    return _key_gated_data(x_api_key, telemetry.get_active_scans(), "total_active_scans")
 
 
 @app.post("/telemetry/ingest", dependencies=[Depends(require_scan_key)])
