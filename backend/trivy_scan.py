@@ -103,7 +103,7 @@ def _to_finding(vuln: Dict[str, Any], target: str, repo_path: str) -> Dict[str, 
         "snippet": f"{name} {version}",
         "matched_code": f"{name} {version}",
         "explanation": vuln.get("Description") or vuln.get("Title") or f"{name} {version} is affected by {vuln_id}.",
-        "exploitability": "high" if vuln.get("Severity") in ("HIGH", "CRITICAL") else "low",
+        "exploitability": {"CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium", "LOW": "low"}.get(vuln.get("Severity"), "unknown"),
         "suggested_fix": fix_text,
         "finding_type": FINDING_TYPE,
     }

@@ -9,6 +9,7 @@ line-number-based, so it survives unrelated edits shifting line numbers.
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -39,8 +40,7 @@ def _normalize(code: str) -> str:
     per line, so cosmetic reformatting doesn't change the fingerprint."""
     lines = []
     for line in code.splitlines():
-        _, sep, content = line.partition(": ")
-        lines.append((content if sep else line).strip())
+        lines.append(re.sub(r"^\s*\d+:\s", "", line).strip())
     return "\n".join(lines)
 
 

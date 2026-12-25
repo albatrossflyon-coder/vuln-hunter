@@ -2,9 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 
 // Server-side proxy for GraphQL requests to the vuln-hunter backend.
 // This route injects the SCAN_API_KEY from environment variables to keep it
-// off the browser.
+// off the browser. SCAN_BOX_PASSWORD gates who can use it, like scan-url.
 export async function POST(req: NextRequest) {
-  const { query, variables } = await req.json();
+  const { query, variables, password } = await req.json();
+
+  const requiredPassword = process.env.SCAN_BOX_PASSWORD;
+  if (requiredPassword && password !== requiredPassword) {
+    return NextResponse.json({ detail: "Wrong password" }, { status: 401 });
+  }
 
   const backendUrl = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
   const apiKey = process.env.SCAN_API_KEY;
@@ -17,6 +22,7 @@ export async function POST(req: NextRequest) {
         ...(apiKey ? { "X-API-Key": apiKey } : {}),
       },
       body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(30000),
     });
 
     const data = await res.json();

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import { PASSWORD_NEEDED, savedScanPassword, saveScanPassword } from "../../lib/scanPassword";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
 const POLL_MS = 3000;
@@ -342,7 +343,10 @@ function ScanUrlBox() {
         />
         <input
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            saveScanPassword(e.target.value);
+          }}
           onKeyDown={(e) => e.key === "Enter" && runScan()}
           placeholder="password"
           type="password"
@@ -455,9 +459,11 @@ function ScanDetailsPanel() {
             }
           `,
           variables: { scanId: scanIdInput.trim() },
+          password: savedScanPassword(),
         }),
       });
 
+      if (res.status === 401) throw new Error(PASSWORD_NEEDED);
       const result: GraphQLResult = await res.json();
 
       if (!res.ok || result.errors) {

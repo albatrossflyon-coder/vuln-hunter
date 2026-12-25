@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { basename } from "../../../lib/basename";
+import { PASSWORD_NEEDED, savedScanPassword } from "../../../lib/scanPassword";
 
 type Finding = {
   id: string;
@@ -43,7 +44,7 @@ function sortFindings(fs: Finding[]): Finding[] {
 export default function ScanFindingsPage() {
   const params = useParams();
   const scanId = typeof params.scan_id === "string" ? params.scan_id : "";
-  const [status, setStatus] = useState<"loading" | "done" | "error" | "scan_not_found">("loading");
+  const [status, setStatus] = useState<"loading" | "done" | "error" | "scan_not_found" | "password_needed">("loading");
   const [scanInfo, setScanInfo] = useState<{ id: string; repoId: string; status: string } | null>(null);
   const [allFindings, setAllFindings] = useState<Finding[]>([]);
   const [filter, setFilter] = useState<string>("all");
@@ -71,10 +72,15 @@ export default function ScanFindingsPage() {
           }
         `,
         variables: { scanId },
+        password: savedScanPassword(),
       }),
     })
-      .then((r) => r.json())
-      .then((data: QueryResult) => {
+      .then(async (r) => {
+        if (r.status === 401) {
+          setStatus("password_needed");
+          return;
+        }
+        const data: QueryResult = await r.json();
         if (data.errors) {
           setStatus("error");
           return;
@@ -121,6 +127,13 @@ export default function ScanFindingsPage() {
 
         {status === "loading" && (
           <p style={{ color: "#3987e5", fontSize: 14 }}>Loading findings...</p>
+        )}
+
+        {status === "password_needed" && (
+          <div style={{ background: "#1a1a19", border: "1px solid #fab219", borderRadius: 10, padding: "20px 24px" }}>
+            <p style={{ color: "#fab219", fontSize: 15, fontWeight: 600, margin: 0 }}>This page needs the scan password.</p>
+            <p style={{ color: "#898781", fontSize: 13, marginTop: 8 }}>{PASSWORD_NEEDED}</p>
+          </div>
         )}
 
         {status === "scan_not_found" && (
