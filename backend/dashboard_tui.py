@@ -128,7 +128,7 @@ class VulnHunterApp(App):
                 log.write(f"[dim]{stack_trace}[/dim]")
 
     def action_kill_extras(self) -> None:
-        pids = telemetry.list_mcp_pids()
+        pids = telemetry.list_mcp_pids() or []
         if len(pids) <= 1:
             self.query_one(RichLog).write("[yellow]Janitor:[/yellow] nothing to kill (0 or 1 process running).")
             return
