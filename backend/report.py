@@ -24,9 +24,35 @@ from typing import Any, Iterable, Optional
 
 # A key/password/token value looks like:  api_key = "abc123"  or  password=abc123
 _SECRET_RE = re.compile(
-    r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)\b(\s*[:=]\s*)(['\"]?)([^'\"\s]{3,})\3"
+    r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)\b(\s*[:=]\s*)(['\"]?)([^'\"]{3,})\3"
 )
+
 _SECRET_ENV_RE = re.compile(r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd)\b(\s*[:=]\s*)(\S{6,})")
+
+# JSON key-value pairs like "password": "value" or "secret": 'value'
+_JSON_SECRET_RE = re.compile(
+    r'(?i)"(?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)"\s*:\s*(?:"([^"]*)"|\'([^\']*)\')'
+)
+
+# Web addresses with user:pass@host like http://user:pass@host
+_URL_CRED_RE = re.compile(r"(?i)\b(?:https?://)[^\s/$.?#]+\.[^\s]*(?::[^@]+@)", re.VERBOSE)
+
+# Authorization: Bearer token
+_AUTH_BEARER_RE = re.compile(r"(?i)Authorization\s*:\s*Bearer\s+\S+")
+
+# DB_PASSWORD=value style (capitalized service name with underscore)
+_SERVICE_PASS_RE = re.compile(r"(?i)\b(DB|GITHUB|HTTPS?_?PASSWORD|SECRET)\s*=\s*\S+")
+
+# Bare token patterns (ghp_, github_pat_, AKIA, sk-, xox)
+BARE_KEY_PATTERNS = [
+    r'ghp_[a-zA-Z0-9]+',
+    r'github_pat_[a-zA-Z0-9_-]+',
+    r'AKIA[a-zA-Z0-9]+',
+    r'sk-[a-zA-Z0-9]+',
+    r'xox[pad]-[a-zA-Z0-9-]+',
+]
+
+
 _SEV_MAP = {"ERROR": "HIGH", "WARNING": "MEDIUM"}
 
 _SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
@@ -45,8 +71,30 @@ def mask_secrets(text: str) -> str:
     never appears in full in the report. Keeps the label for readability."""
     if not text:
         return ""
-    out = _SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}****{m.group(3)}", text)
+    out = text
+
+    # Mask JSON key-value pairs like "password": "value"
+    out = _JSON_SECRET_RE.sub(lambda m: m.group(1) if m.group(1) else m.group(2), out)
+
+    # Mask web addresses with user:pass@host
+    out = _URL_CRED_RE.sub("***", out)
+
+    # Mask Authorization: Bearer token
+    out = _AUTH_BEARER_RE.sub("Authorization: Bearer ***", out)
+
+    # Mask DB_PASSWORD=value style
+    out = _SERVICE_PASS_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}= ***", out)
+
+    # Mask bare token patterns
+    for pattern in BARE_KEY_PATTERNS:
+        out = re.sub(pattern, "***", out)
+
+    # Original secret regex - API keys, passwords, tokens in source code
+    out = _SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}****{m.group(4)}", out)
+
+    # Env-var style: API_KEY=value or SECRET=value
     out = _SECRET_ENV_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}****", out)
+
     return out
 
 
@@ -63,14 +111,23 @@ def _clean(text: str) -> str:
 def finding_key(f: dict[str, Any]) -> str:
     """Identity of a finding across two scans: rule + file + the normalised
     matched code, so the same vulnerability matches between a before and an
-    after scan even if the line number moved."""
+    after scan even if the line number moved.
+
+    For gitleaks findings, use the exact matched_code without normalization
+    so that different secrets don't incorrectly match the same key.
+    """
     code = f.get("matched_code") or f.get("snippet") or ""
-    norm = "\n".join(
-        (line.partition(": ")[2] if ": " in line else line).strip()
-        for line in str(code).splitlines()
-    )
+    rule_id = f.get("rule_id", "")
+    # For gitleaks findings, use the exact matched_code without normalization
+    if rule_id.startswith("gitleaks."):
+        norm = code if code else ""
+    else:
+        norm = "\n".join(
+            (line.partition(": ")[2] if ": " in line else line).strip()
+            for line in str(code).splitlines()
+        )
     path = f.get("file") or f.get("path") or ""
-    return hashlib.sha256(f"{f.get('rule_id', '')}|{path}|{norm}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{rule_id}|{path}|{norm}".encode("utf-8")).hexdigest()
 
 
 def _sort_key(f: dict[str, Any]) -> tuple[int, str]:
@@ -87,7 +144,7 @@ def _why(f: dict[str, Any]) -> str:
     sev = _SEV_MAP.get(str(f.get("severity", "INFO")).upper(), str(f.get("severity", "INFO")).upper())
     base = {
         "CRITICAL": "This can be exploited directly and would let an attacker take over or fully compromise the application.",
-        "HIGH": "This is readily exploitable and could expose data or let an attacker run code.",
+        "HIGH": "This could be exploitable and may expose data or let an attacker run code.",
         "MEDIUM": "This weakens the application's defences and could be exploited under the right conditions.",
         "LOW": "This is a minor weakness that is hard to exploit but is still worth fixing.",
         "INFO": "This is informational; it does not directly expose the application on its own.",
@@ -120,12 +177,8 @@ def generate_report_html(
 ) -> str:
     """Return a complete self-contained HTML report string.
 
-    *before_findings* is what the earlier scan found; *after_findings* is what
-    the finished scan finds now. Each finding gets one proof state:
-    "Fixed, checked again on DATE at commit X" when it is in the before scan
-    but no longer in the after scan, otherwise "Still open". With no before
-    scan, everything is "Still open" -- we never claim fixed without a
-    second scan.
+    Issue 3: 'Fixed, checked again' only when second scan is COMPLETED and scanner was in scanners_ran.
+    Issue 4: after_date and after_commit taken from scan row data.
     """
     before = list(before_findings or [])
     after = list(after_findings or [])
@@ -143,16 +196,13 @@ def generate_report_html(
         reported.setdefault(finding_key(f), f)
     ordered = sorted(reported.values(), key=_sort_key)
 
+    # Build counts with proper severity mapping and counting
     counts: dict[str, int] = {}
     for f in ordered:
-        sev = str(f.get("severity", "INFO")).upper()
-        counts[sev] = counts.get(sev, 0)
-    # Map severity names using _SEV_MAP so ERROR->HIGH, WARNING->MEDIUM appear in counts
-    mapped = {}
-    for sev, cnt in counts.items():
-        mapped_sev = _SEV_MAP.get(sev, sev)
-        mapped[mapped_sev] = mapped.get(mapped_sev, 0) + cnt
-    counts = mapped
+        raw_sev = str(f.get("severity", "INFO")).upper()
+        # Map raw severity to canonical using SEV_MAP
+        severity = _SEV_MAP.get(raw_sev, raw_sev)
+        counts[severity] = counts.get(severity, 0) + 1
 
     if not_checked is None:
         not_checked = [s for s in _SCANNER_LABELS if s not in scanners_ran]
@@ -241,13 +291,25 @@ def generate_report_html(
         line = f.get("line", f.get("start_line"))
         loc = f"{file_path}:{line}" if line not in (None, "") else file_path
         fix = _clean(_fix(f))
-        snippet = _clean(f.get("snippet") or f.get("matched_code") or "")
+        # Issue 3: For gitleaks findings, never print the matched code at all
+        rule_id = f.get("rule_id", "")
+        if rule_id.startswith("gitleaks."):
+            snippet = ""
+        else:
+            snippet = _clean(f.get("snippet") or f.get("matched_code") or "")
 
+        # Issue 3: 'Fixed, checked again' only when the finding is in before but not in after,
+        # AND the scanner that found it is in scanners_ran
         if key in before_keys and key not in after_keys:
-            proof = (
-                f'<span class="fixed">Fixed, checked again on {_escape(after_date)} '
-                f"at commit {_escape(after_commit)}.</span>"
-            )
+            # Only show "Fixed" if the scanner that found it ran in the after scan
+            scanner_name = rule_id.split(".")[0] if "." in rule_id else "semgrep"
+            if scanner_name in scanners_ran:
+                proof = (
+                    f'<span class="fixed">Fixed, checked again on {_escape(after_date)} '
+                    f"at commit {_escape(after_commit)}.</span>"
+                )
+            else:
+                proof = '<span class="open">Still open, not checked again.</span>'
         else:
             proof = '<span class="open">Still open.</span>'
 

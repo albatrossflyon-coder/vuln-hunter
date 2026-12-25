@@ -68,10 +68,22 @@ def _handle_report(args) -> None:
         print(f"Error: scan {args.after_scan_id} not found.", file=sys.stderr)
         sys.exit(1)
 
+    # Issue 3: Check that both scans are of the same repository
     repo = after["repo_path"]
-    after_commit = args.commit or _git_head_sha(repo)
-    after_date = args.date or _today_utc()
-    after_findings = telemetry.get_findings_by_scan_id(args.after_scan_id)
+    if args.before_scan_id:
+        before = telemetry.get_scan(args.before_scan_id)
+        if before is not None and before["repo_path"] != repo:
+            print(f"Error: before and after scans must belong to the same repository.", file=sys.stderr)
+            sys.exit(1)
+
+    # Issue 4: Use end_time from scan row for date, 'commit not recorded' if not provided
+    after_commit = args.commit
+    if after_commit:
+        after_commit = after_commit[:12]  # trim to 12 chars
+    else:
+        after_commit = "commit not recorded"
+
+    after_date = args.date if args.date else (after.get("end_time") or _today_utc())
 
     before_findings = []
     if args.before_scan_id:
