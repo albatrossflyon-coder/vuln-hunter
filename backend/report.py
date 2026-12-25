@@ -27,6 +27,7 @@ _SECRET_RE = re.compile(
     r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)\b(\s*[:=]\s*)(['\"]?)([^'\"\s]{3,})\3"
 )
 _SECRET_ENV_RE = re.compile(r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd)\b(\s*[:=]\s*)(\S{6,})")
+_SEV_MAP = {"ERROR": "HIGH", "WARNING": "MEDIUM"}
 
 _SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
 
@@ -83,7 +84,7 @@ def _sort_key(f: dict[str, Any]) -> tuple[int, str]:
 
 def _why(f: dict[str, Any]) -> str:
     """Plain-words reason the finding matters (what could go wrong)."""
-    sev = str(f.get("severity", "INFO")).upper()
+    sev = _SEV_MAP.get(str(f.get("severity", "INFO")).upper(), str(f.get("severity", "INFO")).upper())
     base = {
         "CRITICAL": "This can be exploited directly and would let an attacker take over or fully compromise the application.",
         "HIGH": "This is readily exploitable and could expose data or let an attacker run code.",
@@ -115,6 +116,7 @@ def generate_report_html(
     after_date: str,
     scanners_ran: Iterable[str],
     not_checked: Optional[Iterable[str]] = None,
+    after_scan_status: str = "SUCCESS",
 ) -> str:
     """Return a complete self-contained HTML report string.
 
@@ -144,7 +146,13 @@ def generate_report_html(
     counts: dict[str, int] = {}
     for f in ordered:
         sev = str(f.get("severity", "INFO")).upper()
-        counts[sev] = counts.get(sev, 0) + 1
+        counts[sev] = counts.get(sev, 0)
+    # Map severity names using _SEV_MAP so ERROR->HIGH, WARNING->MEDIUM appear in counts
+    mapped = {}
+    for sev, cnt in counts.items():
+        mapped_sev = _SEV_MAP.get(sev, sev)
+        mapped[mapped_sev] = mapped.get(mapped_sev, 0) + cnt
+    counts = mapped
 
     if not_checked is None:
         not_checked = [s for s in _SCANNER_LABELS if s not in scanners_ran]
