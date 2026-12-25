@@ -166,7 +166,7 @@ def finding_key(f: dict[str, Any]) -> str:
 def _sort_key(f: dict[str, Any]) -> tuple[int, str]:
     return (
         _SEVERITY_ORDER.get(_severity(f), 99),
-        str(f.get("rule_id", "")),
+        str(f.get("rule_id") or ""),
         str(f.get("file") or f.get("path") or ""),
         str(f.get("line") or f.get("start_line") or ""),
     )
