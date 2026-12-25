@@ -154,9 +154,11 @@ def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any
 
 
 def _parse_json_array(text: str) -> List[Dict[str, Any]]:
+    if text is None:
+        return []
     stripped = text.strip()
     if stripped.startswith("```"):
-        stripped = stripped.split("\n", 1)[1] if "\n" in stripped else stripped
+        stripped = stripped.split("\n", 1)[1] if "\n" in stripped else stripped[3:] if stripped.startswith("```") else stripped
         if stripped.endswith("```"):
             stripped = stripped.rsplit("```", 1)[0]
         stripped = stripped.strip()
