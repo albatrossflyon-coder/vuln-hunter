@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -57,7 +58,9 @@ def load_ignored(repo_path: str) -> Dict[str, Dict[str, Any]]:
         return {}
     try:
         data = json.loads(store.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
+        # Unreadable (permissions), vanished between exists() and read, or
+        # broken JSON: none of these may take down the caller.
         return {}
     if not isinstance(data, dict):
         return {}
@@ -80,6 +83,11 @@ def add_ignore(repo_path: str, fingerprint_id: str, rule_id: str = "", path: str
     ignored[fingerprint_id] = {"rule_id": rule_id, "path": path, "reason": reason}
     tmp = store.with_name(store.name + ".tmp")
     tmp.write_text(json.dumps(ignored, indent=2), encoding="utf-8")
+    try:
+        os.chmod(tmp, stat.S_IMODE(store.stat().st_mode))
+    except OSError:
+        # No previous store (or it vanished): keep the temp file's own mode.
+        pass
     os.replace(tmp, store)
     return fingerprint_id
 
