@@ -122,7 +122,9 @@ def _finding_block(f: dict[str, Any], repo_path: str) -> str:
     message = _safe(f.get("message", ""))
     fix = _safe(_fix(f))
     path = _safe(_short_path(f.get("file") or f.get("path"), repo_path))
-    line = f.get("line", f.get("start_line"))
+    line = f.get("line")
+    if line in (None, ""):
+        line = f.get("start_line")
     loc = f"{path}:{_safe(line)}" if line not in (None, "") else path
     if _is_gitleaks(f):
         snippet = ""
