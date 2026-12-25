@@ -561,6 +561,30 @@ def get_findings_by_scan_id(scan_id: str) -> List[Dict[str, Any]]:
     return ignore_store.filter_ignored(repo_path, findings)
 
 
+def get_scan(scan_id: str) -> Optional[Dict[str, Any]]:
+    """One scan's row (repo_path, status, start_time, ...), or None."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT scan_id, repo_path, tool, status, start_time, end_time, duration_sec, "
+            "repo_size_bytes, language_mix, error_reason FROM scans WHERE scan_id = ?",
+            (scan_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_scanners_for_scan(scan_id: str) -> List[str]:
+    """Scanner names that actually ran for this scan (from scanner_metrics),
+    ordered as in SCANNERS. Used by the report to say what was checked."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT scanner_name FROM scanner_metrics WHERE scan_id = ?", (scan_id,)
+        ).fetchall()
+    ran = {r["scanner_name"] for r in rows}
+    ordered = [s for s in SCANNERS if s in ran]
+    ordered += sorted(ran - set(SCANNERS))
+    return ordered
+
+
 def get_recent_events(limit: int = 30) -> List[Dict[str, Any]]:
     with _connect() as conn:
         rows = conn.execute(

@@ -1,0 +1,283 @@
+"""Generate a self-contained HTML customer report from saved scan results.
+
+Card 1552: one clean HTML report a paying customer can read. For each
+finding: what is wrong in plain words, how bad it is and why, the file and
+line, the fix, and proof. Proof has exactly two states only:
+
+  * "Fixed, checked again on DATE at commit X" -- only when a second scan no
+    longer finds that finding (never claim fixed without that second scan).
+  * "Still open".
+
+Top of the page: counts by severity, what was scanned, and what was NOT
+checked. Any key or password found is masked. Everything taken from the
+customer's code is HTML-escaped. No new packages, no model call -- it reads
+only what the scan pipeline already saves.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import re
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+# A key/password/token value looks like:  api_key = "abc123"  or  password=abc123
+_SECRET_RE = re.compile(
+    r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)\b(\s*[:=]\s*)(['\"]?)([^'\"\s]{3,})\3"
+)
+_SECRET_ENV_RE = re.compile(r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd)\b(\s*[:=]\s*)(\S{6,})")
+
+_SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+
+# Human descriptions of each scanner, for the "what was scanned" section.
+_SCANNER_LABELS = {
+    "semgrep": "Static code analysis (semgrep)",
+    "gitleaks": "Secrets committed to git history (gitleaks)",
+    "pip-audit": "Known CVEs in Python dependencies (pip-audit)",
+    "trivy": "Known CVEs in dependency lockfiles (trivy)",
+}
+
+
+def mask_secrets(text: str) -> str:
+    """Mask any key, password or token value found in *text* so a real secret
+    never appears in full in the report. Keeps the label for readability."""
+    if not text:
+        return ""
+    out = _SECRET_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}****{m.group(3)}", text)
+    out = _SECRET_ENV_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}****", out)
+    return out
+
+
+def _escape(text: str) -> str:
+    return html.escape(str(text or ""), quote=True)
+
+
+def _clean(text: str) -> str:
+    """Mask secrets, then escape -- the order the card requires (mask first so
+    escaping cannot change a value we still need to recognise)."""
+    return _escape(mask_secrets(str(text or "")))
+
+
+def finding_key(f: dict[str, Any]) -> str:
+    """Identity of a finding across two scans: rule + file + the normalised
+    matched code, so the same vulnerability matches between a before and an
+    after scan even if the line number moved."""
+    code = f.get("matched_code") or f.get("snippet") or ""
+    norm = "\n".join(
+        (line.partition(": ")[2] if ": " in line else line).strip()
+        for line in str(code).splitlines()
+    )
+    path = f.get("file") or f.get("path") or ""
+    return hashlib.sha256(f"{f.get('rule_id', '')}|{path}|{norm}".encode("utf-8")).hexdigest()
+
+
+def _sort_key(f: dict[str, Any]) -> tuple[int, str]:
+    return (
+        _SEVERITY_ORDER.get(str(f.get("severity", "INFO")).upper(), 99),
+        str(f.get("rule_id", "")),
+        str(f.get("file") or f.get("path") or ""),
+        str(f.get("line") or f.get("start_line") or ""),
+    )
+
+
+def _why(f: dict[str, Any]) -> str:
+    """Plain-words reason the finding matters (what could go wrong)."""
+    sev = str(f.get("severity", "INFO")).upper()
+    base = {
+        "CRITICAL": "This can be exploited directly and would let an attacker take over or fully compromise the application.",
+        "HIGH": "This is readily exploitable and could expose data or let an attacker run code.",
+        "MEDIUM": "This weakens the application's defences and could be exploited under the right conditions.",
+        "LOW": "This is a minor weakness that is hard to exploit but is still worth fixing.",
+        "INFO": "This is informational; it does not directly expose the application on its own.",
+    }.get(sev, "Severity could not be determined.")
+    extra = f.get("explanation") or f.get("ai_reasoning") or ""
+    if extra:
+        return f"{base} {str(extra).strip()}"
+    return base
+
+
+def _fix(f: dict[str, Any]) -> str:
+    """The suggested fix, from whichever field the scan saved it in."""
+    for key in ("suggested_fix", "explanation", "ai_reasoning"):
+        val = f.get(key)
+        if val:
+            return str(val).strip()
+    return ""
+
+
+def generate_report_html(
+    before_findings: Iterable[dict[str, Any]],
+    after_findings: Iterable[dict[str, Any]],
+    repo_path: str,
+    after_scan_id: str,
+    after_commit: str,
+    after_date: str,
+    scanners_ran: Iterable[str],
+    not_checked: Optional[Iterable[str]] = None,
+) -> str:
+    """Return a complete self-contained HTML report string.
+
+    *before_findings* is what the earlier scan found; *after_findings* is what
+    the finished scan finds now. Each finding gets one proof state:
+    "Fixed, checked again on DATE at commit X" when it is in the before scan
+    but no longer in the after scan, otherwise "Still open". With no before
+    scan, everything is "Still open" -- we never claim fixed without a
+    second scan.
+    """
+    before = list(before_findings or [])
+    after = list(after_findings or [])
+    scanners_ran = list(scanners_ran or [])
+
+    after_keys = {finding_key(f) for f in after}
+    before_keys = {finding_key(f) for f in before}
+
+    # Report every finding we know about: those from the earlier scan (the
+    # things we set out to fix) plus anything newly found in the finished one.
+    reported: dict[str, dict[str, Any]] = {}
+    for f in before:
+        reported.setdefault(finding_key(f), f)
+    for f in after:
+        reported.setdefault(finding_key(f), f)
+    ordered = sorted(reported.values(), key=_sort_key)
+
+    counts: dict[str, int] = {}
+    for f in ordered:
+        sev = str(f.get("severity", "INFO")).upper()
+        counts[sev] = counts.get(sev, 0) + 1
+
+    if not_checked is None:
+        not_checked = [s for s in _SCANNER_LABELS if s not in scanners_ran]
+    not_checked = list(not_checked)
+
+    parts: list[str] = []
+    parts.append("<!DOCTYPE html>")
+    parts.append('<html lang="en"><head><meta charset="utf-8">')
+    parts.append("<title>Security Findings Report</title>")
+    parts.append(
+        "<style>"
+        "body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;margin:24px;color:#111;max-width:960px;}"
+        "h1{font-size:22px;margin:0 0 4px;}h2{font-size:17px;margin:24px 0 8px;}"
+        "h3{font-size:15px;margin:20px 0 4px;}"
+        ".meta{color:#555;font-size:13px;margin-bottom:16px;}"
+        "table{border-collapse:collapse;width:100%;margin:8px 0;}"
+        "th,td{border:1px solid #ccc;padding:4px 8px;text-align:left;font-size:13px;}"
+        "th{background:#f4f4f4;}"
+        ".badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;color:#fff;font-weight:600;}"
+        ".b-critical{background:#b00020;}.b-high{background:#d97706;}.b-medium{background:#c79100;}"
+        ".b-low{background:#15803d;}.b-info{background:#64748b;}"
+        ".fixed{color:#166534;font-weight:600;}.open{color:#b45309;font-weight:600;}"
+        "pre{background:#f4f4f4;padding:8px;border-radius:6px;font-size:12px;overflow:auto;white-space:pre-wrap;word-wrap:break-word;}"
+        ".loc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#333;}"
+        ".not-checked{color:#b45309;}"
+        "</style></head><body>"
+    )
+
+    parts.append("<h1>Security Findings Report</h1>")
+    parts.append(
+        f'<div class="meta">Generated: {_escape(after_date)} UTC'
+        f" &nbsp;|&nbsp; Scan: {_escape(after_scan_id)}"
+        f" &nbsp;|&nbsp; Commit: {_escape(after_commit)}"
+        f" &nbsp;|&nbsp; Repository: {_escape(repo_path)}</div>"
+    )
+
+    parts.append("<h2>Severity summary</h2>")
+    parts.append("<table><tr><th>Severity</th><th>Count</th></tr>")
+    for sev in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"):
+        n = counts.get(sev, 0)
+        if n:
+            parts.append(
+                f'<tr><td><span class="badge b-{sev.lower()}">{sev}</span></td><td>{n}</td></tr>'
+            )
+    extra_sev = sorted(k for k in counts if k not in _SEVERITY_ORDER)
+    for sev in extra_sev:
+        parts.append(f'<tr><td>{_escape(sev)}</td><td>{counts[sev]}</td></tr>')
+    parts.append(f"<tr><td><b>Total</b></td><td><b>{len(ordered)}</b></td></tr></table>")
+
+    parts.append("<h2>What was scanned</h2>")
+    if scanners_ran:
+        parts.append("<ul>")
+        for s in scanners_ran:
+            parts.append(f"<li>{_escape(_SCANNER_LABELS.get(s, s))}</li>")
+        parts.append("</ul>")
+    else:
+        parts.append("<p>No scanners were recorded for this scan.</p>")
+
+    parts.append("<h2>What was NOT checked</h2>")
+    if not_checked:
+        parts.append('<ul class="not-checked">')
+        for s in not_checked:
+            parts.append(f"<li>Not run: {_escape(_SCANNER_LABELS.get(s, s))}</li>")
+        parts.append("</ul>")
+    else:
+        parts.append("<p>All configured scanners ran for this report.</p>")
+    parts.append(
+        "<p>This report covers the checks listed above only. It does not cover "
+        "running-system behaviour, infrastructure or cloud configuration, or "
+        "third-party services unless a scanner above explicitly does so.</p>"
+    )
+
+    parts.append("<h2>Findings</h2>")
+    if not ordered:
+        parts.append("<p>No findings were recorded. Nothing to fix.</p>")
+        parts.append("</body></html>")
+        return "\n".join(parts)
+
+    for f in ordered:
+        key = finding_key(f)
+        sev = str(f.get("severity", "INFO")).upper()
+        rule = _escape(f.get("rule_id", "unknown-rule"))
+        message = _clean(f.get("message", ""))
+        why = _clean(_why(f))
+        file_path = _escape(f.get("file") or f.get("path") or "")
+        line = f.get("line", f.get("start_line"))
+        loc = f"{file_path}:{line}" if line not in (None, "") else file_path
+        fix = _clean(_fix(f))
+        snippet = _clean(f.get("snippet") or f.get("matched_code") or "")
+
+        if key in before_keys and key not in after_keys:
+            proof = (
+                f'<span class="fixed">Fixed, checked again on {_escape(after_date)} '
+                f"at commit {_escape(after_commit)}.</span>"
+            )
+        else:
+            proof = '<span class="open">Still open.</span>'
+
+        parts.append(
+            f'<h3>{rule} <span class="badge b-{sev.lower()}">{sev}</span></h3>'
+        )
+        if message:
+            parts.append(f"<p><b>What is wrong:</b> {message}</p>")
+        parts.append(f"<p><b>How bad and why:</b> {why}</p>")
+        parts.append(f'<p><b>Where:</b> <span class="loc">{loc}</span></p>')
+        if fix:
+            parts.append(f"<p><b>The fix:</b> {fix}</p>")
+        if snippet:
+            parts.append(f"<p><b>Proof (code found):</b></p><pre>{snippet}</pre>")
+        parts.append(f"<p><b>Status:</b> {proof}</p>")
+
+    parts.append("</body></html>")
+    return "\n".join(parts)
+
+
+def write_report(
+    before_findings: Iterable[dict[str, Any]],
+    after_findings: Iterable[dict[str, Any]],
+    repo_path: str,
+    after_scan_id: str,
+    after_commit: str,
+    after_date: str,
+    scanners_ran: Iterable[str],
+    out_path: str,
+    not_checked: Optional[Iterable[str]] = None,
+) -> str:
+    """Render the report to *out_path* (creating parent dirs) and return the
+    absolute path written."""
+    text = generate_report_html(
+        before_findings, after_findings, repo_path, after_scan_id,
+        after_commit, after_date, scanners_ran, not_checked,
+    )
+    path = Path(str(out_path)).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return str(path.resolve())

@@ -18,7 +18,10 @@ inherit in the first place -- every run is a fresh, isolated process.
 
 import argparse
 import json
+import re
+import subprocess
 import sys
+import datetime as _dt
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -28,6 +31,8 @@ load_dotenv(Path(__file__).parent / ".env")
 import ignore_store
 from all_scanners import run_diff_scan, run_full_scan
 from scanner import get_changed_files
+import telemetry
+from report import write_report
 
 
 def _print_findings(findings, as_json: bool) -> None:
@@ -41,6 +46,52 @@ def _print_findings(findings, as_json: bool) -> None:
     for f in findings:
         print(f"[{f.get('severity', '?')}] {f['rule_id']} -- {f['path']}:{f['start_line']}")
         print(f"  {f['message']}\n")
+
+
+def _git_head_sha(repo_path: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", repo_path, "rev-parse", "HEAD"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"cannot read git HEAD for {repo_path}: {result.stderr.strip()}")
+    return result.stdout.strip()[:12]
+
+
+def _today_utc() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
+
+
+def _handle_report(args) -> None:
+    after = telemetry.get_scan(args.after_scan_id)
+    if after is None:
+        print(f"Error: scan {args.after_scan_id} not found.", file=sys.stderr)
+        sys.exit(1)
+
+    repo = after["repo_path"]
+    after_commit = args.commit or _git_head_sha(repo)
+    after_date = args.date or _today_utc()
+    after_findings = telemetry.get_findings_by_scan_id(args.after_scan_id)
+
+    before_findings = []
+    if args.before_scan_id:
+        before_findings = telemetry.get_findings_by_scan_id(args.before_scan_id)
+
+    scanners_ran = telemetry.get_scanners_for_scan(args.after_scan_id)
+    not_checked = args.not_checked
+
+    path = write_report(
+        before_findings,
+        after_findings,
+        repo_path=repo,
+        after_scan_id=args.after_scan_id,
+        after_commit=after_commit,
+        after_date=after_date,
+        scanners_ran=scanners_ran,
+        out_path=args.out,
+        not_checked=not_checked,
+    )
+    print(f"Report written to {path}")
 
 
 def main() -> None:
@@ -72,8 +123,21 @@ def main() -> None:
     lsign.add_argument("repo_path")
     lsign.add_argument("--json", action="store_true")
 
+    rep = sub.add_parser("report", help="Write a self-contained HTML customer report for a saved scan")
+    rep.add_argument("after_scan_id", help="The finished/second scan (from telemetry)")
+    rep.add_argument("--before", default="", dest="before_scan_id",
+                     help="Earlier scan; findings it had that this scan no longer has are shown as fixed")
+    rep.add_argument("--commit", default="", help="Commit the second scan ran at (default: read from git for the repo)")
+    rep.add_argument("--date", default="", help="Check date shown in the report (default: today UTC)")
+    rep.add_argument("--out", required=True, help="Where to write the .html report")
+    rep.add_argument("--not-checked", action="append", default=None,
+                     help="What was NOT checked (repeatable); default: scanners that did not run")
+
     args = parser.parse_args()
-    repo_path = str(Path(args.repo_path).resolve())
+
+    # Every subcommand except report has repo_path as a positional argument.
+    if args.command != "report":
+        repo_path = str(Path(args.repo_path).resolve())
 
     try:
         if args.command == "scan":
@@ -101,6 +165,8 @@ def main() -> None:
             else:
                 for fp, info in ignored.items():
                     print(f"{fp}: {info['rule_id']} @ {info['path']} -- {info.get('reason') or '(no reason given)'}")
+        elif args.command == "report":
+            _handle_report(args)
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

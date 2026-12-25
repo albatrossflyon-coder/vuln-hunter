@@ -1,0 +1,326 @@
+"""Tests for the HTML customer report (card 1552).
+
+Runs only its own checks against report.py; no network, no model calls, no
+other repo files needed.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+
+from report import (
+    generate_report_html,
+    mask_secrets,
+    finding_key as _finding_key,
+)
+
+
+def test_one_fixed_one_still_open():
+    """A before scan + after scan: one finding gone (Fixed), one still there (Still open)."""
+    before = [
+        {
+            "rule_id": "hardcoded-secret",
+            "file": "config.py",
+            "path": "config.py",
+            "line": 10,
+            "start_line": 10,
+            "severity": "CRITICAL",
+            "message": "API key committed to source",
+            "matched_code": "api_key = \"sk-live-123\"",
+            "suggested_fix": "Remove the key and load it from the environment.",
+            "ai_reasoning": "The key is stored in plain text and was pushed to git.",
+        },
+        {
+            "rule_id": "unsafe-eval",
+            "file": "app.py",
+            "path": "app.py",
+            "line": 42,
+            "start_line": 42,
+            "severity": "MEDIUM",
+            "message": "eval() on user input",
+            "matched_code": "eval(request.args['q'])",
+            "suggested_fix": "Use a safe expression parser instead of eval().",
+            "ai_reasoning": "eval() executes arbitrary Python, which is a code-injection risk.",
+        },
+    ]
+    after = [
+        # unsafe-eval still present in the after scan -> Still open
+        {
+            "rule_id": "unsafe-eval",
+            "file": "app.py",
+            "path": "app.py",
+            "line": 43,  # moved a line; same finding by key
+            "start_line": 43,
+            "severity": "MEDIUM",
+            "message": "eval() on user input",
+            "matched_code": "eval(request.args['q'])",
+            "suggested_fix": "Use a safe expression parser instead of eval().",
+            "ai_reasoning": "eval() executes arbitrary Python, which is a code-injection risk.",
+        }
+        # hardcoded-secret is NOT in the after scan -> Fixed
+    ]
+
+    html_out = generate_report_html(
+        before_findings=before,
+        after_findings=after,
+        repo_path="/repo",
+        after_scan_id="after-1",
+        after_commit="abc123def",
+        after_date="2026-01-15",
+        scanners_ran=["semgrep"],
+        not_checked=["trivy", "pip-audit", "gitleaks"],
+    )
+
+    assert "Fixed, checked again on 2026-01-15 at commit abc123def" in html_out, \
+        "the fixed finding must show a fixed proof state with date and commit"
+    assert "Still open" in html_out, \
+        "the open finding must show a still-open proof state"
+
+    # Each finding is its own <h3> block. Confirm the fixed one is fixed and
+    # the open one is open, and that neither is mislabelled.
+    blocks = html_out.split("<h3>")
+    fixed_block = next(b for b in blocks if "hardcoded-secret" in b)
+    open_block = next(b for b in blocks if "unsafe-eval" in b)
+    assert "Fixed, checked again on 2026-01-15 at commit abc123def" in fixed_block, \
+        "hardcoded-secret must be the fixed one"
+    assert "Still open" not in fixed_block, \
+        "the fixed finding must not also say Still open"
+    assert "Still open" in open_block, \
+        "unsafe-eval must be the open one"
+    assert "Fixed, checked again" not in open_block, \
+        "the open finding must not claim to be fixed"
+
+    # Counts: after scan has 1 MEDIUM open; before scan had CRITICAL + MEDIUM
+    # Summary reflects the union of all findings shown
+    assert "CRITICAL" in html_out
+    assert "MEDIUM" in html_out
+
+
+def test_planted_key_never_shows_in_full():
+    """A real-looking API key embedded in the source code must never appear in
+    full in the HTML output."""
+    key_value = "sk-live-4f8a2c9e1b0d"
+    before = [
+        {
+            "rule_id": "hardcoded-secret",
+            "file": "config.py",
+            "path": "config.py",
+            "line": 10,
+            "start_line": 10,
+            "severity": "CRITICAL",
+            "message": "API key committed to source",
+            "matched_code": f"api_key = \"{key_value}\"",
+            "suggested_fix": "Remove the key and load it from the environment.",
+            "ai_reasoning": "A real production key was committed.",
+        },
+    ]
+    after = []
+
+    html_out = generate_report_html(
+        before_findings=before,
+        after_findings=after,
+        repo_path="/repo",
+        after_scan_id="after-1",
+        after_commit="abc123",
+        after_date="2026-01-15",
+        scanners_ran=["semgrep"],
+    )
+
+    assert key_value not in html_out, \
+        f"the full key {key_value} must not appear in the HTML report"
+    assert "****" in html_out, \
+        "the key should be masked with **** instead of shown in full"
+
+
+def test_script_tags_escaped():
+    """A <script> tag planted in the customer's code must be escaped in the
+    output so it cannot execute when the report is opened in a browser."""
+    malicious_code = "<script>document.cookie</script>"
+    before = [
+        {
+            "rule_id": "xss-test",
+            "file": "page.py",
+            "path": "page.py",
+            "line": 1,
+            "start_line": 1,
+            "severity": "LOW",
+            "message": "Potential XSS",
+            "matched_code": f"user_input = {malicious_code!r}",
+            "suggested_fix": "Sanitise user input before rendering.",
+            "ai_reasoning": "Raw user input is injected into the page without escaping.",
+        },
+    ]
+    after = [dict(before[0])]  # still open
+
+    html_out = generate_report_html(
+        before_findings=before,
+        after_findings=after,
+        repo_path="/repo",
+        after_scan_id="after-1",
+        after_commit="abc123",
+        after_date="2026-01-15",
+        scanners_ran=["semgrep"],
+    )
+
+    # The raw tag must NOT appear verbatim anywhere in the output
+    assert "<script>" not in html_out, \
+        "a planted <script> tag must be escaped, not passed through verbatim"
+    # The escaped form must be present
+    assert "&lt;script&gt;" in html_out, \
+        "the <script> tag should be HTML-escaped as &lt;script&gt;"
+
+
+def test_no_before_scan_shows_still_open():
+    """With no before scan, every finding is Still open -- we never claim
+    fixed without a second scan."""
+    findings = [
+        {
+            "rule_id": "x",
+            "file": "a.py",
+            "path": "a.py",
+            "line": 1,
+            "start_line": 1,
+            "severity": "LOW",
+            "message": "m",
+            "matched_code": "code",
+        },
+    ]
+    html_out = generate_report_html(
+        before_findings=[],
+        after_findings=findings,
+        repo_path="/repo",
+        after_scan_id="s1",
+        after_commit="abc",
+        after_date="2026-01-15",
+        scanners_ran=["semgrep"],
+    )
+    assert "Still open" in html_out
+    assert "Fixed, checked again" not in html_out
+
+
+def test_finding_key_is_stable_across_line_movements():
+    """Two findings for the same rule/file/code match by key even if the
+    line number shifts."""
+    a = {
+        "rule_id": "r",
+        "path": "f.py",
+        "file": "f.py",
+        "start_line": 10,
+        "matched_code": "foo(x)",
+    }
+    b = {
+        "rule_id": "r",
+        "path": "f.py",
+        "file": "f.py",
+        "start_line": 12,  # moved
+        "matched_code": "foo(x)",
+    }
+    assert _finding_key(a) == _finding_key(b)
+
+
+def test_cli_write_report_end_to_end(tmp_path):
+    """Seed a real telemetry DB in-process, then call write_report() directly
+    (same code path the CLI runs) to confirm the HTML file is written and
+    contains the expected content. The live DB is never touched."""
+    import tempfile
+    from pathlib import Path
+
+    import telemetry as _telemetry
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp_db = Path(td) / "report_smoke.db"
+        saved_db = _telemetry.DB_PATH
+        _telemetry.DB_PATH = tmp_db
+        _telemetry.init_db()
+        try:
+            sid_before = _telemetry.start_scan("/repo", "smoke-before")
+            _telemetry.record_scan_results(
+                sid_before,
+                ["semgrep"],
+                [
+                    {
+                        "rule_id": "hardcoded-secret",
+                        "path": "config.py",
+                        "start_line": 10,
+                        "end_line": 10,
+                        "severity": "CRITICAL",
+                        "exploitability": "high",
+                        "message": "API key committed",
+                        "matched_code": 'api_key = "sk-live-xyz"',
+                        "ai_reasoning": "key in source",
+                        "triage_status": "open",
+                    },
+                    {
+                        "rule_id": "unsafe-eval",
+                        "path": "app.py",
+                        "start_line": 42,
+                        "end_line": 42,
+                        "severity": "MEDIUM",
+                        "exploitability": "medium",
+                        "message": "eval on input",
+                        "matched_code": "eval(x)",
+                        "ai_reasoning": "injection risk",
+                        "triage_status": "open",
+                    },
+                ],
+            )
+            sid_after = _telemetry.start_scan("/repo", "smoke-after")
+            _telemetry.record_scan_results(
+                sid_after,
+                ["semgrep"],
+                [
+                    {
+                        "rule_id": "unsafe-eval",
+                        "path": "app.py",
+                        "start_line": 43,
+                        "end_line": 43,
+                        "severity": "MEDIUM",
+                        "exploitability": "medium",
+                        "message": "eval on input",
+                        "matched_code": "eval(x)",
+                        "ai_reasoning": "injection risk",
+                        "triage_status": "open",
+                    },
+                ],
+            )
+
+            # Read back from the DB
+            before_findings = _telemetry.get_findings_by_scan_id(sid_before)
+            after_findings = _telemetry.get_findings_by_scan_id(sid_after)
+            scanners = _telemetry.get_scanners_for_scan(sid_after)
+            assert "semgrep" in scanners
+
+            from report import write_report
+            out_html = Path(td) / "report.html"
+            written = write_report(
+                before_findings,
+                after_findings,
+                repo_path="/repo",
+                after_scan_id=sid_after,
+                after_commit="bbb",
+                after_date="2026-01-15",
+                scanners_ran=scanners,
+                out_path=str(out_html),
+                not_checked=["trivy", "gitleaks"],
+            )
+            content = Path(written).read_text()
+        finally:
+            _telemetry.DB_PATH = saved_db
+
+        assert "Fixed, checked again on 2026-01-15 at commit bbb" in content
+        assert "Still open" in content
+        assert "trivy" in content
+        assert "sk-live-xyz" not in content, "the planted key must not appear in full"
+        assert "hardcoded-secret" in content
+        assert "unsafe-eval" in content
+
+
+if __name__ == "__main__":
+    test_one_fixed_one_still_open()
+    test_planted_key_never_shows_in_full()
+    test_script_tags_escaped()
+    test_no_before_scan_shows_still_open()
+    test_finding_key_is_stable_across_line_movements()
+    test_cli_end_to_end()
+    print("All report tests passed.")
