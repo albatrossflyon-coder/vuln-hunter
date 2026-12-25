@@ -28,9 +28,10 @@ REQUIREMENTS_FILENAME = "requirements.txt"
 def _pip_audit_executable() -> str:
     """Resolve pip-audit next to the current interpreter (works inside a venv,
     same pattern as scanner.py's _semgrep_executable), falling back to PATH."""
-    candidate = Path(sys.executable).parent / ("pip-audit.exe" if sys.platform == "win32" else "pip-audit")
-    if candidate.exists():
-        return str(candidate)
+    if sys.executable:
+        candidate = Path(sys.executable).parent / ("pip-audit.exe" if sys.platform == "win32" else "pip-audit")
+        if candidate.is_file():
+            return str(candidate)
     return shutil.which("pip-audit") or "pip-audit"
 
 
