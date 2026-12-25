@@ -198,7 +198,9 @@ def _fix(f: dict[str, Any]) -> str:
     for key in ("suggested_fix", "explanation", "ai_reasoning"):
         val = f.get(key)
         if val:
-            return str(val).strip()
+            text = str(val).strip()
+            if text:
+                return text
     return ""
 
 
