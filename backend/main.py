@@ -337,7 +337,7 @@ async def scan_diff(request: DiffScanRequest):
 
     scan_id = telemetry.start_scan(repo_path, tool="rest:/scan/diff")
     try:
-        findings = all_scanners.run_diff_scan(repo_path, changed_files, deep_review=request.deep_review)
+        findings = all_scanners.run_diff_scan(repo_path, changed_files, deep_review=request.deep_review, base_ref=request.base_ref)
     except RuntimeError as e:
         telemetry.log_stopper_bug(scan_id, "main./scan/diff", str(e), exc=e)
         raise HTTPException(status_code=500, detail=str(e))

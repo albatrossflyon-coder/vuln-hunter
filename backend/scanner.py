@@ -65,6 +65,11 @@ def get_changed_files(repo_path: str, base_ref: str = "HEAD") -> List[str]:
     never-`git add`ed files are invisible to it by design. Since "scan what I'm
     about to commit" is the main use case, untracked files are unioned in too.
     """
+    # base_ref comes from API callers: "--output=FILE" would make git write a file,
+    # and a space would add options to gitleaks' --log-opts.
+    if not base_ref or base_ref.startswith("-") or any(c.isspace() for c in base_ref):
+        raise RuntimeError(f"'{base_ref}' is not a valid git ref")
+
     # stdin=DEVNULL on every call here: same fix as scanner.py's semgrep call
     # (see run_scan below) -- a subprocess spawned from mcp_server.py inherits
     # the MCP server's own stdin (the JSON-RPC pipe to Claude Code), which

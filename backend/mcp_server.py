@@ -148,7 +148,7 @@ async def scan_diff(repo_path: str, ctx: Context, base_ref: str = "HEAD", deep_r
         with _stall_watchdog():
             await ctx.report_progress(0, 1, "running semgrep...")
             findings = await anyio.to_thread.run_sync(
-                functools.partial(all_scanners.run_diff_scan, repo_path, changed_files, deep_review)
+                functools.partial(all_scanners.run_diff_scan, repo_path, changed_files, deep_review, base_ref)
             )
     except Exception as e:
         telemetry.log_stopper_bug(scan_id, "mcp_server.scan_diff", str(e), exc=e)

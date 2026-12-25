@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 FINDING_TYPE = "secret_leak"
 
@@ -26,8 +26,14 @@ def _gitleaks_executable() -> str | None:
     return shutil.which("gitleaks")
 
 
-def run_gitleaks_scan(repo_path: str) -> List[Dict[str, Any]]:
-    """Scan repo_path's git history for secrets. Returns [] if gitleaks isn't
+def run_gitleaks_scan(
+    repo_path: str,
+    commit_range: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Scan repo_path's git history for secrets.
+
+    If commit_range is provided (e.g. "HEAD~5..HEAD" or "f16ec32..c115822"),
+    gitleaks will only scan that commit range using --log-opts. Returns [] if gitleaks isn't
     installed or repo_path isn't a git repo -- this is a supplementary layer
     alongside the Semgrep-based scan, not the primary one, so its absence
     should never break a scan.
@@ -42,19 +48,24 @@ def run_gitleaks_scan(repo_path: str) -> List[Dict[str, Any]]:
         report_path = tmp.name
 
     try:
+        # Build the gitleaks git command
         cmd = [
             exe, "git",
             "--report-format", "json",
             "--report-path", report_path,
             "--redact",
-            # Read findings from the report file instead of the exit code --
-            # gitleaks' default --exit-code=1-on-leaks would otherwise need
-            # the same "is this an error or just findings" disambiguation
-            # semgrep required. Forcing 0 here means non-zero really means
-            # "something broke", nothing more to interpret.
+            # Read findings from the report file, not the exit code: gitleaks
+            # exits 1 on leaks by default. With 0, non-zero means it broke.
             "--exit-code", "0",
-            repo_path,
         ]
+
+        # If a commit range is specified, add it via --log-opts flag
+        if commit_range:
+            cmd += ["--log-opts", commit_range]
+
+        # Add the repo_path at the end
+        cmd.append(repo_path)
+
         # stdin=DEVNULL: same fix as scanner.py's semgrep call -- a subprocess
         # spawned from an MCP server inherits its stdin (the JSON-RPC stdio
         # pipe to Claude Code) by default and never sees EOF, since that
@@ -63,6 +74,7 @@ def run_gitleaks_scan(repo_path: str) -> List[Dict[str, Any]]:
             result = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
         except subprocess.TimeoutExpired:
             raise RuntimeError("gitleaks scan exceeded the 120s timeout")
+
         if result.returncode != 0:
             raise RuntimeError(f"gitleaks failed: {result.stderr[:2000]}")
 

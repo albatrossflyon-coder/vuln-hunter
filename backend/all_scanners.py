@@ -9,7 +9,7 @@ mirrored into it. Two files each holding their own scanner list drifted
 apart with nothing forcing them back in sync, so every scan_repo/scan_diff
 call through Claude Code silently skipped secret-scanning and dependency-CVE
 checks that the REST API already had. A new scanner (trivy, or whatever's
-next) now only ever needs adding here, once -- both callers automatically
+next) now only needs adding here, once -- both callers automatically
 pick it up.
 """
 
@@ -31,11 +31,11 @@ FULL_SCAN_SCANNERS = ["semgrep", "gitleaks", "pip-audit", "trivy"]
 
 def diff_scanners_invoked(changed_files: List[str]) -> List[str]:
     """Which scanners run_diff_scan will actually invoke for this changed_files
-    set -- semgrep always, pip-audit/trivy conditionally, gitleaks never (see
+    set -- semgrep always, pip-audit/trivy conditionally, gitleaks always (see
     run_diff_scan's docstring). Exposed separately so telemetry instrumentation
     doesn't have to duplicate this condition."""
     changed_names = {Path(f).name for f in changed_files}
-    scanners = ["semgrep"]
+    scanners = ["semgrep", "gitleaks"]
     if "requirements.txt" in changed_names:
         scanners.append("pip-audit")
     if changed_names & TRIVY_LOCKFILE_NAMES:
@@ -47,7 +47,8 @@ def _run_all(repo_path: str, steps, after: Optional[Callable[[str, int], None]] 
     """Run each (name, scan) step. A step that raises becomes a HIGH finding of
     its own instead of killing the rest: one pip conflict must not cost the other
     scanners' results, and a scanner that did not run must never look clean.
-    Raises only when every step failed (card 1510)."""
+    Raises only when every step failed (card 1510).
+    """
     findings: List[Dict[str, Any]] = []
     errors: Dict[str, str] = {}
     for step, (name, scan) in enumerate(steps, 1):
@@ -104,29 +105,41 @@ def run_full_scan(repo_path: str, on_progress: Optional[OnProgress] = None) -> L
     ], _report)
 
 
-def run_diff_scan(repo_path: str, changed_files: List[str], deep_review: bool = False) -> List[Dict[str, Any]]:
+def run_diff_scan(repo_path: str, changed_files: List[str], deep_review: bool = False, base_ref: str = "HEAD") -> List[Dict[str, Any]]:
     """Just-changed-files scan. Takes an already-resolved changed_files list
     rather than (repo_path, base_ref) -- each caller resolves that itself via
     scanner.get_changed_files() first, since main.py and mcp_server.py want
     different things to happen on a bad ref (HTTP 400 vs. an early-return
     string, before mcp_server.py's stall-watchdog even starts). That's a
-    caller-specific concern, not part of "which scanners run."
+    caller-specific concern, not part of "which scanners run".
 
-    Deliberately does NOT run gitleaks: a whole-git-history secret scan
-    doesn't map onto "just this diff" (an old secret from 5 commits back has
-    nothing to do with what changed here) -- see gitleaks.py. The dependency
-    CVE scanners (pip-audit, trivy) DO run, but only when a lockfile they
+    Gitleaks now runs with commit-range scoping via --log-opts so it only
+    examines secrets in the commit range that produced the diff, not the
+    entire git history. An old secret from 5 commits back will only be found
+    if it's within the scanned range.
+
+    The CVE scanners (pip-audit, trivy) DO run, but only when a lockfile they
     actually read is among the changed files -- no point re-checking CVEs for
     packages that didn't change.
     """
+    # Commit range derived from the caller's base_ref so gitleaks scans only
+    # the commits between base_ref and HEAD.
+    # With the default HEAD that range is empty, so look at the last commit,
+    # the same fallback get_changed_files() uses.
+    commit_range = "-1 HEAD" if base_ref == "HEAD" else f"{base_ref}..HEAD"
+
     steps = [("semgrep", lambda: triage_all(run_scan(repo_path, files=changed_files)))]
     if deep_review:
         steps.append(("deep-review", lambda: business_logic.review_files(changed_files)))
 
+    # Add pip-audit first (before gitleaks), then gitleaks with commit-range scoping
     invoked = diff_scanners_invoked(changed_files)
     if "pip-audit" in invoked:
         steps.append(("pip-audit", lambda: run_pip_audit_scan(repo_path)))
     if "trivy" in invoked:
         steps.append(("trivy", lambda: run_trivy_scan(repo_path)))
+
+    # Add gitleaks with commit-range scoping
+    steps.append(("gitleaks", lambda: run_gitleaks_scan(repo_path, commit_range=commit_range)))
 
     return _run_all(repo_path, steps)

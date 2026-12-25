@@ -81,7 +81,7 @@ def main() -> None:
             _print_findings(findings, args.json)
         elif args.command == "diff":
             changed_files = get_changed_files(repo_path, args.base_ref)
-            findings = run_diff_scan(repo_path, changed_files, deep_review=args.deep_review)
+            findings = run_diff_scan(repo_path, changed_files, deep_review=args.deep_review, base_ref=args.base_ref)
             _print_findings(findings, args.json)
         elif args.command == "ignore":
             ignore_store.add_ignore(repo_path, args.fingerprint, args.rule_id, args.path, args.reason)
