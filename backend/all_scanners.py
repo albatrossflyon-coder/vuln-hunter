@@ -43,6 +43,45 @@ def diff_scanners_invoked(changed_files: List[str]) -> List[str]:
     return scanners
 
 
+def _run_all(repo_path: str, steps, after: Optional[Callable[[str, int], None]] = None) -> List[Dict[str, Any]]:
+    """Run each (name, scan) step. A step that raises becomes a HIGH finding of
+    its own instead of killing the rest: one pip conflict must not cost the other
+    scanners' results, and a scanner that did not run must never look clean.
+    Raises only when every step failed (card 1510)."""
+    findings: List[Dict[str, Any]] = []
+    errors: Dict[str, str] = {}
+    for step, (name, scan) in enumerate(steps, 1):
+        try:
+            findings += scan()
+        except Exception as exc:
+            errors[name] = str(exc) or type(exc).__name__
+            findings.append(_failed_scanner_finding(repo_path, name, errors[name]))
+        if after:
+            after(name, step)
+    if len(errors) == len(steps):
+        raise RuntimeError("every scanner failed: " + "; ".join(f"{n}: {e}" for n, e in errors.items()))
+    return findings
+
+
+def _failed_scanner_finding(repo_path: str, name: str, error: str) -> Dict[str, Any]:
+    return {
+        "rule_id": f"scanner-failed.{name}",
+        "path": str(Path(repo_path).resolve()),
+        "start_line": 1,
+        "end_line": 1,
+        "message": f"{name} did not finish, so this scan is NOT complete.",
+        "severity": "HIGH",
+        "cwe": None,
+        "owasp": None,
+        "snippet": name,
+        "matched_code": name,
+        "explanation": error,
+        "exploitability": "unknown",
+        "suggested_fix": f"Fix what stopped {name} and scan again.",
+        "finding_type": "scanner_failed",
+    }
+
+
 def run_full_scan(repo_path: str, on_progress: Optional[OnProgress] = None) -> List[Dict[str, Any]]:
     """Everything, for a first pass on a whole repo: semgrep+Claude-triage
     (rule_confirmed/ai_reasoning) plus the deterministic scanners (gitleaks
@@ -57,19 +96,12 @@ def run_full_scan(repo_path: str, on_progress: Optional[OnProgress] = None) -> L
         if on_progress:
             on_progress(scanner_name, step, total)
 
-    findings = triage_all(run_scan(repo_path))
-    _report("semgrep", 1)
-
-    findings += run_gitleaks_scan(repo_path)
-    _report("gitleaks", 2)
-
-    findings += run_pip_audit_scan(repo_path)
-    _report("pip-audit", 3)
-
-    findings += run_trivy_scan(repo_path)
-    _report("trivy", 4)
-
-    return findings
+    return _run_all(repo_path, [
+        ("semgrep", lambda: triage_all(run_scan(repo_path))),
+        ("gitleaks", lambda: run_gitleaks_scan(repo_path)),
+        ("pip-audit", lambda: run_pip_audit_scan(repo_path)),
+        ("trivy", lambda: run_trivy_scan(repo_path)),
+    ], _report)
 
 
 def run_diff_scan(repo_path: str, changed_files: List[str], deep_review: bool = False) -> List[Dict[str, Any]]:
@@ -87,14 +119,14 @@ def run_diff_scan(repo_path: str, changed_files: List[str], deep_review: bool = 
     actually read is among the changed files -- no point re-checking CVEs for
     packages that didn't change.
     """
-    findings = triage_all(run_scan(repo_path, files=changed_files))
+    steps = [("semgrep", lambda: triage_all(run_scan(repo_path, files=changed_files)))]
     if deep_review:
-        findings += business_logic.review_files(changed_files)
+        steps.append(("deep-review", lambda: business_logic.review_files(changed_files)))
 
     invoked = diff_scanners_invoked(changed_files)
     if "pip-audit" in invoked:
-        findings += run_pip_audit_scan(repo_path)
+        steps.append(("pip-audit", lambda: run_pip_audit_scan(repo_path)))
     if "trivy" in invoked:
-        findings += run_trivy_scan(repo_path)
+        steps.append(("trivy", lambda: run_trivy_scan(repo_path)))
 
-    return findings
+    return _run_all(repo_path, steps)
