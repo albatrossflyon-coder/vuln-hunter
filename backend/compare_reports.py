@@ -297,7 +297,7 @@ def _split_ran(values: Optional[Iterable[str]]) -> Optional[list[str]]:
         names.extend(
             part for part in str(value).replace(",", " ").split() if part
         )
-    return names
+    return names or None
 
 
 def main(argv: Optional[Iterable[str]] = None) -> int:
