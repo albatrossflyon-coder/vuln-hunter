@@ -12,7 +12,7 @@ import argparse
 import json
 import re
 import sys
-from datetime import date
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -70,7 +70,7 @@ def scanners_that_ran(findings: Iterable[dict[str, Any]]) -> list[str]:
 
 
 def _today() -> str:
-    return date.today().isoformat()
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 def _resolve_folders(project_folder: str, out_folder: str) -> tuple[Path, Path]:
