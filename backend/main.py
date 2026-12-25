@@ -83,7 +83,10 @@ def _key_gated_data(x_api_key: str | None, full_data, total_field: str):
     expected = os.getenv("SCAN_API_KEY")
     if not expected or x_api_key == expected:
         return full_data
-    return {total_field: len(full_data), "detail": "limited data without API key"}
+    # A malformed store can hand us a value with no length (an ignore file
+    # holding "null" loads as None): count it as empty, do not fail the read.
+    total = len(full_data) if hasattr(full_data, "__len__") else 0
+    return {total_field: total, "detail": "limited data without API key"}
 
 
 _SCAN_RATE_WINDOW_SECONDS = 3600.0
