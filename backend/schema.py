@@ -63,6 +63,9 @@ class Query:
         findings = telemetry.get_findings_by_scan_id(str(scan_id))
         result = []
         for f in findings:
+            finding_id = f.get("finding_id")
+            if not finding_id:
+                continue
             # title/severity precedence: message/severity are triage-enriched
             # fields and preferred when present, falling back to the raw
             # scanner-level rule_id/exploitability (see PLAN_GRAPHQL_PHASE2.md).
@@ -70,11 +73,11 @@ class Query:
             severity = f.get("severity") or f.get("exploitability") or ""
             result.append(
                 Finding(
-                    id=strawberry.ID(f["finding_id"]),
+                    id=strawberry.ID(finding_id),
                     scan_id=scan_id,
                     title=title,
                     severity=severity,
-                    path=f.get("path", ""),
+                    path=f.get("path") or "",
                     start_line=f.get("start_line") or 0,
                 )
             )
