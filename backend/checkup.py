@@ -113,6 +113,10 @@ def _latest_previous(customer: Path) -> Optional[Path]:
 
 
 def _make_run_dir(customer: Path, day: str) -> Path:
+    if not isinstance(day, str) or not day:
+        raise ValueError(f"day must be a folder name, got {day!r}")
+    if day in {".", ".."} or Path(day).name != day:
+        raise ValueError(f"day must be one folder name, not a path: {day!r}")
     customer.mkdir(parents=True, exist_ok=True)
     number = 1
     while True:
