@@ -56,9 +56,12 @@ def load_ignored(repo_path: str) -> Dict[str, Dict[str, Any]]:
     if not store.exists():
         return {}
     try:
-        return json.loads(store.read_text(encoding="utf-8"))
+        data = json.loads(store.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         return {}
+    if not isinstance(data, dict):
+        return {}
+    return data
 
 
 def add_ignore(repo_path: str, fingerprint_id: str, rule_id: str = "", path: str = "", reason: str = "") -> str:
