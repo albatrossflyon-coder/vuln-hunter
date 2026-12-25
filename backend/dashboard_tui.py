@@ -31,9 +31,13 @@ class MetricCard(Static):
 
 class ProcessMonitor(Static):
     def render(self) -> Text:
-        pids = telemetry.list_mcp_pids()
         text = Text()
         text.append("MCP Process Watchdog:\n", style="bold yellow")
+        try:
+            pids = [p for p in (telemetry.list_mcp_pids() or []) if isinstance(p, int)]
+        except Exception:  # a process-list failure must not take the dashboard down
+            text.append(" [WARN] process list unavailable\n", style="bold red")
+            return text
         if not pids:
             text.append(" [OK] 0 mcp_server.py running\n", style="green")
         elif len(pids) == 1:
