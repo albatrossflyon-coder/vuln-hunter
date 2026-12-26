@@ -24,9 +24,11 @@ from strawberry.fastapi import GraphQLRouter
 
 import all_scanners
 import ignore_store
+import requests
 import telemetry
 from sarif import to_sarif
 from scanner import get_changed_files
+from pkg_verify import check as check_package_name
 from schema import schema as graphql_schema
 
 # Only http(s) git URLs -- this box runs on your own machine against your own
@@ -196,6 +198,11 @@ class ScanRequest(BaseModel):
     repo_path: str
 
 
+class PackageCheckRequest(BaseModel):
+    ecosystem: str
+    name: str
+
+
 class DiffScanRequest(BaseModel):
     repo_path: str
     base_ref: str = "HEAD"
@@ -265,6 +272,11 @@ def _resolve_repo_dir(repo_path: str) -> str:
     if not target.is_dir():
         raise HTTPException(status_code=400, detail=f"Not a directory: {repo_path}")
     return str(target)
+
+
+def _package_fetch(url: str) -> tuple[int, str]:
+    response = requests.get(url, timeout=10)
+    return response.status_code, response.text
 
 
 def _finalize(repo_path: str, findings: list[dict]) -> tuple[list[dict], int]:
@@ -381,6 +393,11 @@ async def scan_sarif(request: ScanRequest):
         raise HTTPException(status_code=500, detail=str(e))
     kept, _ = _finalize(repo_path, findings)
     return JSONResponse(content=to_sarif(kept))
+
+
+@app.post("/package/check", dependencies=[Depends(require_scan_key), Depends(require_scan_rate_limit)])
+async def package_check(request: PackageCheckRequest):
+    return {"status": check_package_name(request.ecosystem, request.name, _package_fetch)}
 
 
 @app.post("/ignore", dependencies=[Depends(require_scan_key)])

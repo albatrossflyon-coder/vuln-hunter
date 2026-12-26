@@ -5,8 +5,8 @@ exposing a check() function that can be called from the program.
 No network/state/deps, no existing file changed.
 """
 
-from backend.package_real import judge_name
-from datetime import datetime, timedelta, timezone
+from package_real import judge_name
+from datetime import datetime, timezone
 
 
 def _now():
@@ -20,9 +20,9 @@ def check(ecosystem, name, fetch, now=None):
     Args:
         ecosystem: "pypi" or "npm"
         name: package name
-        fetch: function that takes a URL and returns parsed JSON response
+        fetch: function that takes a URL and returns (status, text)
         now: optional datetime for current time (defaults to now)
-    
+
     Returns:
         "new", "ok", or "unknown"
     """

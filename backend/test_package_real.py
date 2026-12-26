@@ -1,122 +1,109 @@
-"""Tests for backend.package_real - judge_name function."""
-import pytest
+import asyncio
+import json
+import sys
 from datetime import datetime, timedelta, timezone
-from backend.package_real import judge_name
+from pathlib import Path
+
+import pytest
+
+BACKEND_DIR = Path(__file__).resolve().parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from package_real import judge_name
+from test_scan_sarif import _load_main
+
+NOW = datetime(2024, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
 
 
-def _now():
-    """Return a fixed current datetime for testing."""
-    return datetime(2024, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
+def response(status, payload):
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    return lambda url: (status, text)
 
 
-@pytest.fixture
-def fetch():
-    """Mock fetch function that returns predefined JSON data."""
-    def _fetch(url):
-        import urllib.parse
-        parsed = urllib.parse.urlparse(url)
-        netloc = parsed.netloc
-        path = parsed.path.strip("/")
-        if netloc == "pypi.org":
-            parts = path.split("/")
-            if len(parts) >= 2 and parts[0] == "pypi":
-                pkg_name = parts[1]
-            else:
-                pkg_name = ""
-        elif "registry.npmjs.org" in netloc:
-            pkg_name = path if path else ""
-        else:
-            pkg_name = ""
-        
-        if pkg_name == "valid-pkg":
-            return {
-                "info": {"name": pkg_name, "version": "1.0.0"},
-                "releases": {
-                    "1.0.0": [
-                        {"upload_time_iso_8601": "2023-12-30T10:00:00Z"}
-                    ]
-                },
-            }
-        elif pkg_name == "future-pkg":
-            return {
-                "info": {"name": pkg_name, "version": "1.0.0"},
-                "releases": {
-                    "1.0.0": [
-                        {"upload_time_iso_8601": "2024-01-30T10:00:00Z"}
-                    ]
-                },
-            }
-        elif pkg_name == "no-releases-pkg":
-            return {
-                "info": {"name": pkg_name, "version": "1.0.0"},
-                "releases": {},
-            }
-        elif pkg_name == "multi-release-pkg":
-            return {
-                "info": {"name": pkg_name, "version": "2.0.0"},
-                "releases": {
-                    "1.0.0": [
-                        {"upload_time_iso_8601": "2023-11-15T10:00:00Z"}
-                    ],
-                    "2.0.0": [
-                        {"upload_time_iso_8601": "2023-12-30T10:00:00Z"}
-                    ],
-                },
-            }
-        elif pkg_name == "npm-valid-pkg":
-            return {"time": {"created": "2023-12-30T10:00:00Z"}}
-        elif pkg_name == "npm-future-pkg":
-            return {"time": {"created": "2024-01-30T10:00:00Z"}}
-        elif pkg_name == "npm-no-time-pkg":
-            return {}
-        else:
-            return {}
-    return _fetch
+def pypi(*stamps):
+    return response(200, {
+        "releases": {
+            str(index): [{"upload_time_iso_8601": stamp}]
+            for index, stamp in enumerate(stamps)
+        }
+    })
 
 
-# PyPI: new package (within 30 days)
-def test_pypi_new_within_30_days(fetch):
-    result = judge_name("pypi", "valid-pkg", fetch, _now())
-    assert result == "new"
+def npm(stamp):
+    return response(200, {"time": {"created": stamp}})
 
 
-# PyPI: future-dated package
-def test_pypi_future_dated(fetch):
-    result = judge_name("pypi", "future-pkg", fetch, _now())
-    assert result == "unknown"
+@pytest.mark.parametrize("ecosystem", ["pypi", "npm"])
+def test_missing(ecosystem):
+    assert judge_name(ecosystem, "absent-package", response(404, {}), NOW) == "missing"
 
 
-# PyPI: package with no releases
-def test_pypi_no_releases(fetch):
-    result = judge_name("pypi", "no-releases-pkg", fetch, _now())
-    assert result == "unknown"
+@pytest.mark.parametrize("ecosystem", ["pypi", "npm"])
+def test_new(ecosystem):
+    stamp = (NOW - timedelta(days=10)).isoformat()
+    fetch = pypi(stamp) if ecosystem == "pypi" else npm(stamp)
+    assert judge_name(ecosystem, "recent-package", fetch, NOW) == "new"
 
 
-# PyPI: package with multiple releases (earliest selected)
-def test_pypi_multi_release(fetch):
-    result = judge_name("pypi", "multi-release-pkg", fetch, _now())
-    assert result == "ok"
+@pytest.mark.parametrize("ecosystem", ["pypi", "npm"])
+def test_ok_at_thirty_days(ecosystem):
+    stamp = (NOW - timedelta(days=30)).isoformat()
+    fetch = pypi(stamp) if ecosystem == "pypi" else npm(stamp)
+    assert judge_name(ecosystem, "old-package", fetch, NOW) == "ok"
 
 
-# npm: valid package (within 30 days)
-def test_npm_new_within_30_days(fetch):
-    result = judge_name("npm", "npm-valid-pkg", fetch, _now())
-    assert result == "new"
+@pytest.mark.parametrize("ecosystem", ["pypi", "npm"])
+@pytest.mark.parametrize("fetch", [
+    response(500, {}),
+    response(200, "not JSON"),
+    response(200, {}),
+])
+def test_unknown(ecosystem, fetch):
+    assert judge_name(ecosystem, "uncertain-package", fetch, NOW) == "unknown"
 
 
-# npm: future-dated package
-def test_npm_future_dated(fetch):
-    result = judge_name("npm", "npm-future-pkg", fetch, _now())
-    assert result == "unknown"
+def test_pypi_uses_earliest_timestamp_from_every_release():
+    older = "2023-12-16T12:00:00Z"
+    later_but_string_min = "2023-12-16T12:00:00.000001Z"
+    assert judge_name("pypi", "mixed-precision", pypi(later_but_string_min, older), NOW) == "ok"
 
 
-# npm: package with no time info
-def test_npm_no_time(fetch):
-    result = judge_name("npm", "npm-no-time-pkg", fetch, _now())
-    assert result == "unknown"
+@pytest.mark.parametrize("ecosystem", ["pypi", "npm"])
+def test_future_timestamp_is_unknown(ecosystem):
+    stamp = (NOW + timedelta(days=1)).isoformat()
+    fetch = pypi(stamp) if ecosystem == "pypi" else npm(stamp)
+    assert judge_name(ecosystem, "future-package", fetch, NOW) == "unknown"
 
 
-# judge_name returns "unknown" for exception cases
-def test_judge_name_exception(fetch):
-    result = judge_name("pypi", "nonexistent-pkg-xyz", fetch, _now())
-    assert result == "unknown"
+def test_scoped_npm_404_is_unknown_and_name_is_escaped():
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        return 404, "{}"
+
+    assert judge_name("npm", "@team/tool", fetch, NOW) == "unknown"
+    assert calls == ["https://registry.npmjs.org/@team%2Ftool"]
+
+
+@pytest.mark.parametrize("ecosystem", ["pypi", "npm"])
+def test_fetch_exception_is_unknown(ecosystem):
+    def fetch(url):
+        raise OSError("registry unavailable")
+
+    assert judge_name(ecosystem, "package", fetch, NOW) == "unknown"
+
+
+def test_program_entrypoint_calls_judge_name_with_injected_fetch():
+    main, _ = _load_main()
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        return 404, "{}"
+
+    main._package_fetch = fetch
+    request = main.PackageCheckRequest(ecosystem="pypi", name="absent-package")
+    assert asyncio.run(main.package_check(request)) == {"status": "missing"}
+    assert calls == ["https://pypi.org/pypi/absent-package/json"]
