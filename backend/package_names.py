@@ -148,20 +148,22 @@ def read_package_names(repo_path):
         # Helper to process a dict of packages
         def process_packages(pkg_dict, ecosystem):
             for name, version in pkg_dict.items():
-                # Skip if version starts with file:, link:, workspace:, git or http
-                if version and isinstance(version, str):
-                    if version.startswith(("file:", "link:", "workspace:", "git", "http")):
-                        continue
-                # Also skip if version is an object (version range object in package.json)
-                if version and isinstance(version, dict):
-                    continue
-                # For plain names without version or with valid version
-                results.append({
-                    "ecosystem": ecosystem,
-                    "name": name,
-                    "path": str(pkg_file),
-                    "line": None,
-                })
+                # Skip packages with invalid version prefixes: file:, link:, workspace:, git, http
+                # Also skip if version is not a plain string (e.g., dict, list, object)
+                if version is None:
+                    pass  # No version specified, include the package
+                elif not isinstance(version, str):
+                    continue  # Non-string version, skip
+                elif version.startswith(("file:", "link:", "workspace:", "git", "http")):
+                    continue  # Skip invalid version prefixes
+                else:
+                    # For plain names without version or with valid version string
+                    results.append({
+                        "ecosystem": ecosystem,
+                        "name": name,
+                        "path": str(pkg_file),
+                        "line": None,
+                    })
 
         process_packages(dependencies, "npm")
         process_packages(dev_dependencies, "npm")
