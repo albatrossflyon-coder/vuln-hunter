@@ -26,7 +26,7 @@ from triage import triage_all
 OnProgress = Callable[[str, int, int], None]
 
 
-FULL_SCAN_SCANNERS = ["semgrep", "gitleaks", "pip-audit", "trivy"]
+FULL_SCAN_SCANNERS = ["semgrep", "gitleaks", "pip-audit", "trivy", "package-names"]
 
 
 def diff_scanners_invoked(changed_files: List[str]) -> List[str]:
@@ -102,8 +102,35 @@ def run_full_scan(repo_path: str, on_progress: Optional[OnProgress] = None) -> L
         ("gitleaks", lambda: run_gitleaks_scan(repo_path)),
         ("pip-audit", lambda: run_pip_audit_scan(repo_path)),
         ("trivy", lambda: run_trivy_scan(repo_path)),
+        ("package-names", lambda: _run_package_names_scan(repo_path)),
     ], _report)
 
+
+
+def _run_package_names_scan(repo_path: str) -> List[Dict[str, Any]]:
+    """Scan repo_path for package names using read_package_names."""
+    from backend.package_names import read_package_names
+    try:
+        names = read_package_names(repo_path)
+    except Exception:
+        return []
+    findings = []
+    for entry in names:
+        findings.append({
+            "rule_id": f"package-names.{entry['ecosystem']}.{entry['name']}",
+            "path": entry['path'],
+            "start_line": entry['line'],
+            "end_line": entry['line'],
+            "message": f"Package {entry['name']} found in {entry['ecosystem']}",
+            "severity": "INFO",
+            "cwe": None,
+            "owasp": None,
+            "explanation": f"{entry['name']} is listed as a dependency.",
+            "exploitability": "low",
+            "suggested_fix": ".",
+            "finding_type": "dependency_cve",
+        })
+    return findings
 
 def run_diff_scan(repo_path: str, changed_files: List[str], deep_review: bool = False, base_ref: str = "HEAD") -> List[Dict[str, Any]]:
     """Just-changed-files scan. Takes an already-resolved changed_files list
