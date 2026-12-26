@@ -144,6 +144,10 @@ def main() -> None:
     lsign.add_argument("repo_path")
     lsign.add_argument("--json", action="store_true")
 
+    scr = sub.add_parser("score", help="Score findings against a CSV of expected tests")
+    scr.add_argument("--csv", required=True, help="CSV text in OWASP Benchmark format")
+    scr.add_argument("--findings", required=True, help="JSON array of findings with 'path' and 'cwe'")
+
     rep = sub.add_parser("report", help="Write a self-contained HTML customer report for a saved scan")
     rep.add_argument("after_scan_id", help="The finished/second scan (from telemetry)")
     rep.add_argument("--before", default="", dest="before_scan_id",
@@ -156,8 +160,8 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    # Every subcommand except report has repo_path as a positional argument.
-    if args.command != "report":
+    # Every subcommand except report and score has repo_path as a positional argument.
+    if args.command not in ("report", "score"):
         repo_path = str(Path(args.repo_path).resolve())
 
     try:
@@ -186,6 +190,14 @@ def main() -> None:
             else:
                 for fp, info in ignored.items():
                     print(f"{fp}: {info['rule_id']} @ {info['path']} -- {info.get('reason') or '(no reason given)'}")
+        elif args.command == "score":
+            from backend.benchmark_score import score
+            csv_text = args.csv
+            findings = json.loads(args.findings)
+            result = score(csv_text, findings)
+            print(f"tp={result['tp']} fp={result['fp']} fn={result['fn']} tn={result['tn']}")
+            print(f"tpr={result['tpr']:.3f} fpr={result['fpr']:.3f} score={result['score']:.3f}")
+            print(f"by_category: {json.dumps(result['by_category'], indent=2)}")
         elif args.command == "report":
             _handle_report(args)
     except Exception as e:
