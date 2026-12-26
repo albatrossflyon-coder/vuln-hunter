@@ -275,3 +275,15 @@ def test_mcp_config_wired_into_full_scan():
     assert "mcp-config" in content, "mcp-config not found in all_scanners.py"
     assert "from mcp_config_check import check_mcp_config" in content, "check_mcp_config not imported in all_scanners.py"
     assert "mcp-config" in content and "lambda: check_mcp_config" in content, "mcp-config step not in run_full_scan"
+
+def test_mcp_config_wired_into_full_scan():
+    """Test that check_mcp_config is wired into run_full_scan (fails on old code, passes on new)."""
+    # Read all_scanners.py and verify mcp-config is wired in
+    with open('backend/all_scanners.py') as f:
+        content = f.read()
+    # On old code (before wiring): mcp-config not in FULL_SCAN_SCANNERS
+    # and check_mcp_config not imported, and mcp-config step not in run_full_scan
+    # On new code (after wiring): all three are present
+    assert "mcp-config" in content, "mcp-config not found in all_scanners.py"
+    assert "from mcp_config_check import check_mcp_config" in content, "check_mcp_config not imported in all_scanners.py"
+    assert "mcp-config" in content and "lambda: check_mcp_config" in content, "mcp-config step not in run_full_scan"
