@@ -191,7 +191,7 @@ def main() -> None:
                 for fp, info in ignored.items():
                     print(f"{fp}: {info['rule_id']} @ {info['path']} -- {info.get('reason') or '(no reason given)'}")
         elif args.command == "score":
-            from backend.benchmark_score import score
+            from benchmark_score import score
             csv_text = args.csv
             findings = json.loads(args.findings)
             result = score(csv_text, findings)
