@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import business_logic
 from dep_scan import run_pip_audit_scan
+from mcp_config_check import check_mcp_config
 from gitleaks import run_gitleaks_scan
 from scanner import run_scan
 from trivy_scan import TRIVY_LOCKFILE_NAMES, run_trivy_scan
@@ -26,7 +27,7 @@ from triage import triage_all
 OnProgress = Callable[[str, int, int], None]
 
 
-FULL_SCAN_SCANNERS = ["semgrep", "gitleaks", "pip-audit", "trivy", "package-names"]
+FULL_SCAN_SCANNERS = ["semgrep", "gitleaks", "pip-audit", "trivy", "package-names", "mcp-config"]
 
 
 def diff_scanners_invoked(changed_files: List[str]) -> List[str]:
@@ -103,6 +104,7 @@ def run_full_scan(repo_path: str, on_progress: Optional[OnProgress] = None) -> L
         ("pip-audit", lambda: run_pip_audit_scan(repo_path)),
         ("trivy", lambda: run_trivy_scan(repo_path)),
         ("package-names", lambda: _run_package_names_scan(repo_path)),
+        ("mcp-config", lambda: check_mcp_config(repo_path)),
     ], _report)
 
 

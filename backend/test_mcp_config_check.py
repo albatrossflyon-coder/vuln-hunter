@@ -256,3 +256,10 @@ def test_env_value_not_in_result_fields():
             if key in f:
                 assert secret_value not in str(f[key]), \
                     f"Secret value found in field '{key}': {f[key]}"
+
+def test_full_scan_include_mcp_config():
+    """Test that mcp-config is in FULL_SCAN_SCANNERS (fails on old code, passes on new)."""
+    from backend.all_scanners import FULL_SCAN_SCANNERS
+    # This will fail on old code (mcp-config not in list)
+    # and pass on new code (mcp-config added to list)
+    assert "mcp-config" in FULL_SCAN_SCANNERS, f"Expected mcp-config in FULL_SCAN_SCANNERS, got {FULL_SCAN_SCANNERS}"
