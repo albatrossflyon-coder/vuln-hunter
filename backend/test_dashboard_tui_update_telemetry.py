@@ -231,3 +231,44 @@ def test_broken_summary_fields_and_broken_event_rows_do_not_crash():
         "[yellow][ERROR][/yellow] : ",
         "[white][][/white] : ",
     ]
+
+
+def test_none_values_in_summary_show_defaults():
+    """Test that None values in summary show '--' instead of 'None'.
+    
+    Bug: when telemetry summary has 'completed', 'hung', or 'crashed'
+    set to None (key exists but value is None), the subtext_str would
+    show 'None ok / ...' instead of '-- ok / ...'.
+    
+    This test verifies the fix for the bug where .get('key', default)
+    doesn't handle the case where the key exists with value None.
+    """
+    summary = {
+        'completed': None,
+        'hung': None,
+        'crashed': None,
+        'success_rate': 50.0,
+        'p50_duration_sec': 10.0,
+        'p90_duration_sec': 20.0,
+        'p90_near_timeout': True,
+        'fp_rate': 5.0,
+        'silent_zero_scanners': [],
+        'stopper_bugs_count': 0,
+        'mcp_process_count': 0,
+        'window_hours': 24,
+        'total_scans': 5,
+    }
+    events = []
+    app = _run(summary, events)
+    
+    # These should show '--' not 'None'
+    assert app.cards['#m-success'].subtext_str == '-- ok / -- hung / -- crashed', \
+        f"Expected '-- ok / -- hung / -- crashed', got '{app.cards['#m-success'].subtext_str}'"
+    
+    # Other cards should still work normally
+    assert app.cards['#m-duration'].value_str == '10.0s / 20.0s'
+    assert app.cards['#m-duration'].subtext_str == 'WARN: p90 near 30min timeout'
+    assert app.cards['#m-fp'].value_str == '5.0%'
+    assert app.cards['#m-fp'].subtext_str == 'no silent-zero scanners'
+    assert app.cards['#m-bugs'].value_str == '0'
+    assert app.cards['#m-bugs'].subtext_str == 'mcp processes: 0'

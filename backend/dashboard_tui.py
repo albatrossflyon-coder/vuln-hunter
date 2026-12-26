@@ -90,7 +90,7 @@ class VulnHunterApp(App):
         success_rate = s.get("success_rate")
         success.value_str = f"{success_rate}%" if success_rate is not None else "--"
         success.subtext_str = (
-            f"{s.get('completed', '--')} ok / {s.get('hung', '--')} hung / {s.get('crashed', '--')} crashed"
+            f"{s.get('completed') or '--'} ok / {s.get('hung') or '--'} hung / {s.get('crashed') or '--'} crashed"
             if s else "--"
         )
 
