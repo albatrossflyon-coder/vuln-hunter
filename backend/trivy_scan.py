@@ -80,16 +80,16 @@ def run_trivy_scan(repo_path: str) -> List[Dict[str, Any]]:
 
 
 def _to_finding(vuln: Dict[str, Any], target: str, repo_path: str) -> Dict[str, Any]:
-    name = vuln["PkgName"]
+    name = vuln.get("PkgName", "unknown")
     version = vuln.get("InstalledVersion", "unknown")
-    vuln_id = vuln["VulnerabilityID"]
+    vuln_id = vuln.get("VulnerabilityID", "unknown")
     fixed = vuln.get("FixedVersion")
     # trivy's Target is relative to the scan root; resolve to an absolute path
     # matching dep_scan.py's convention so ignore_store fingerprints line up
     # the same way across scanner types.
     path = str((Path(repo_path) / target).resolve()) if not Path(target).is_absolute() else target
 
-    fix_text = f"Upgrade to {fixed}." if fixed else "No fixed version is published yet -- track the advisory for an update."
+    fix_text = f"Upgrade to {fixed}." if fixed is not None else "No fixed version is published yet -- track the advisory for an update."
 
     return {
         "rule_id": f"trivy.{vuln_id}",
