@@ -211,7 +211,7 @@ def _enrich_with_source(item: Dict[str, Any]) -> Dict[str, Any]:
         )
         # Just the matched lines, no padding — used for fingerprinting so that
         # unrelated edits near (not in) the vulnerable code don't change identity.
-        matched_code = "\n".join(lines[start_line - 1 : end_line])
+        matched_code = "\n".join(lines[max(0, start_line - 1) : end_line])
 
     return {
         "rule_id": item["check_id"],
