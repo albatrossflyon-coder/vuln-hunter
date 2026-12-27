@@ -64,7 +64,7 @@ class Query:
         result = []
         for f in findings:
             finding_id = f.get("finding_id")
-            if not finding_id:
+            if finding_id is None:
                 continue
             # title/severity precedence: message/severity are triage-enriched
             # fields and preferred when present, falling back to the raw

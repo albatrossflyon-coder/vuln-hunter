@@ -127,3 +127,28 @@ def test_broken_rows_do_not_break_the_whole_list():
     findings = _resolve([broken_without_id, broken_without_path, _row()])
     assert [str(f.id) for f in findings] == ["fid-2", "fid-1"]
     assert findings[0].path == ""
+
+def test_finding_id_zero_is_included():
+    """Finding with finding_id=0 should NOT be skipped - this fixes a real fault of lost data."""
+    rows = [{"finding_id": 0, "rule_id": "id", "message": "msg", "severity": "HIGH", 
+             "path": "p", "start_line": 1}]
+    findings = _resolve(rows)
+    # After the fix, finding_id=0 should be included (not lost data)
+    assert len(findings) == 1, f"Expected 1 finding, got {len(findings)}"
+    assert findings[0].id == "0", f"Expected id='0', got {findings[0].id}"
+
+def test_finding_id_empty_string_is_included():
+    """Finding with finding_id='' should NOT be skipped - this fixes a real fault of lost data."""
+    rows = [{"finding_id": "", "rule_id": "id", "message": "msg", "severity": "HIGH", 
+             "path": "p", "start_line": 1}]
+    findings = _resolve(rows)
+    # After the fix, finding_id="" should be included (not lost data)
+    assert len(findings) == 1, f"Expected 1 finding, got {len(findings)}"
+    assert findings[0].id == "", f"Expected id='', got {findings[0].id}"
+
+def test_finding_id_none_is_still_skipped():
+    """Finding with missing finding_id (None) should still be skipped."""
+    rows = [{"rule_id": "id", "message": "msg", "severity": "HIGH", "path": "p", "start_line": 1}]
+    findings = _resolve(rows)
+    # finding_id=None should still be skipped
+    assert len(findings) == 0, f"Expected 0 findings (None should be skipped), got {len(findings)}"
