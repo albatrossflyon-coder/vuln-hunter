@@ -103,7 +103,7 @@ def main():
     for f in findings:
         try:
             f["path"] = Path(f["path"]).resolve().relative_to(repo_path).as_posix()
-        except (KeyError, ValueError):
+        except (KeyError, ValueError, TypeError):
             pass
 
     sarif_doc = to_sarif(findings)
