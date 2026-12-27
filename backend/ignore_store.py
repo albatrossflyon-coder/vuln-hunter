@@ -95,7 +95,7 @@ def add_ignore(
     if store.exists():
         try:
             parsed = json.loads(store.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError:
             parsed = None
         if not isinstance(parsed, dict):
             broken = store.with_name(store.name + ".broken")
