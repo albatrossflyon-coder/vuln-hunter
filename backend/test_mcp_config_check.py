@@ -296,3 +296,79 @@ def test_absolute_path_outside_repo_skipped():
         # Restore
         mcp_mod.MCP_CONFIG_PATHS = original_paths
         outside_file.unlink(missing_ok=True)
+def test_binary_config_file_no_crash():
+    """A config file with binary content should not crash the function (F1: narrowed except handling)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        config = repo / ".mcp.json"
+        # Write bytes that are not valid UTF-8
+        config.write_bytes(b'\xff\xfe invalid xml/json ')
+        findings = check_mcp_config(str(repo))
+        # Should not crash; returns findings (empty or otherwise)
+        assert findings is not None
+        print(f"Binary config test: no crash, findings={findings}")
+
+
+def test_non_string_sensitive_env_value_flagged():
+    """Sensitive env var with non-string value (0, False) should be flagged, not skipped (F2: isinstance guard)."""
+    # Test with env value = 0 (integer)
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        config = repo / ".mcp.json"
+        config.write_text(json.dumps({
+            "mcpServers": {
+                "my-tool": {
+                    "command": "python",
+                    "args": ["script.py"],
+                    "env": {
+                        "API_KEY": 0  # non-string value - should be flagged
+                    }
+                }
+            }
+        }))
+        findings = check_mcp_config(str(repo))
+        env_findings = [f for f in findings if "env" in f.get("rule_id", "").lower() or "sensitive" in f.get("rule_id", "").lower()]
+        assert len(env_findings) > 0, f"Expected env finding for sensitive env var with value 0, got {findings}"
+        print(f"Non-string env_value=0: {len(env_findings)} finding(s) flagged (expected 1)")
+
+    # Test with env value = False (boolean)
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        config = repo / ".mcp.json"
+        config.write_text(json.dumps({
+            "mcpServers": {
+                "my-tool": {
+                    "command": "python",
+                    "args": ["script.py"],
+                    "env": {
+                        "API_KEY_SECRET": False  # non-string value - should be flagged
+                    }
+                }
+            }
+        }))
+        findings = check_mcp_config(str(repo))
+        env_findings = [f for f in findings if "env" in f.get("rule_id", "").lower() or "sensitive" in f.get("rule_id", "").lower()]
+        assert len(env_findings) > 0, f"Expected env finding for sensitive env var with value False, got {findings}"
+        print(f"Non-string env_value=False: {len(env_findings)} finding(s) flagged (expected 1)")
+
+
+def test_empty_string_env_value_still_skipped():
+    """Empty string env value should still be skipped (no finding)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        config = repo / ".mcp.json"
+        config.write_text(json.dumps({
+            "mcpServers": {
+                "my-tool": {
+                    "command": "python",
+                    "args": ["script.py"],
+                    "env": {
+                        "API_KEY": ""  # empty string - should be skipped
+                    }
+                }
+            }
+        }))
+        findings = check_mcp_config(str(repo))
+        env_findings = [f for f in findings if "env" in f.get("rule_id", "").lower() or "sensitive" in f.get("rule_id", "").lower()]
+        assert len(env_findings) == 0, f"Expected no findings for empty string env value, got {findings}"
+        print(f"Empty string env_value='': {len(env_findings)} findings (expected 0)")

@@ -53,9 +53,13 @@ def check_mcp_config(repo_path: str) -> List[Dict[str, Any]]:
 
         try:
             content = full_path.read_text()
+        except (UnicodeDecodeError, PermissionError):
+            # Unreadable or non-UTF8 file - skip it, don't treat as clean config
+            continue
+        try:
             data = json.loads(content)
-        except (json.JSONDecodeError, Exception):
-            # Missing or broken file gives nothing
+        except json.JSONDecodeError:
+            # Broken JSON - skip
             continue
 
         _check_servers_url(data, repo, findings, str(full_path))
@@ -225,7 +229,7 @@ def _check_env_sensitive_values(data: Any, repo: Path, findings: List[Dict[str, 
                 continue
 
             # Check if the value is not empty
-            if not env_value:
+            if isinstance(env_value, str) and not env_value:
                 continue  # empty value, skip
 
             # Check if value is a ${...} reference
