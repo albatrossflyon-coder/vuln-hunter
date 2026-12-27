@@ -190,8 +190,9 @@ def list_ignored(repo_path: str) -> str:
     ignored = ignore_store.load_ignored(repo_path)
     if not ignored:
         return "No ignored findings for this repo."
+    _norm = lambda info: info if isinstance(info, dict) else {}
     return "\n".join(
-        f"{fp}: {info['rule_id']} @ {info['path']} -- {info.get('reason') or '(no reason given)'}"
+        f"{fp}: {_norm(info).get('rule_id', '(unknown rule)')} @ {_norm(info).get('path', '(unknown file)')} -- {((_norm(info).get('reason') or '(no reason given)'))}"
         for fp, info in ignored.items()
     )
 
