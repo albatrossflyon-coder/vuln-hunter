@@ -73,7 +73,7 @@ def add_ignore(repo_path: str, fingerprint_id: str, rule_id: str = "", path: str
     if store.exists():
         try:
             parsed = json.loads(store.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, OSError):
             parsed = None
         if not isinstance(parsed, dict):
             broken = store.with_name(store.name + ".broken")
