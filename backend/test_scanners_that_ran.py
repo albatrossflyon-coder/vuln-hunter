@@ -11,7 +11,7 @@ import all_scanners
 import checkup
 
 
-ALL_SCANNERS = ["semgrep", "gitleaks", "pip-audit", "trivy"]
+ALL_SCANNERS = ["semgrep", "gitleaks", "pip-audit", "trivy", "package-names", "mcp-config"]
 
 
 def _finding(rule_id, **extra):
@@ -57,6 +57,8 @@ def test_a_failed_scanner_is_left_out(rule_id):
         "semgrep",
         "pip-audit",
         "trivy",
+        "package-names",
+        "mcp-config",
     ]
 
 
@@ -78,7 +80,7 @@ def test_broken_findings_are_ignored_but_later_failures_are_not():
         _finding(123),
         _finding("scanner-failed.gitleaks"),
     ]
-    assert checkup.scanners_that_ran(findings) == ["semgrep", "pip-audit", "trivy"]
+    assert checkup.scanners_that_ran(findings) == ["semgrep", "pip-audit", "trivy", "package-names", "mcp-config"]
 
 
 def test_a_failure_without_a_scanner_name_is_ignored():
@@ -88,7 +90,7 @@ def test_a_failure_without_a_scanner_name_is_ignored():
 
 def test_findings_can_be_any_iterable():
     findings = (_finding(rule_id) for rule_id in ["scanner-failed.trivy"])
-    assert checkup.scanners_that_ran(findings) == ["semgrep", "gitleaks", "pip-audit"]
+    assert checkup.scanners_that_ran(findings) == ["semgrep", "gitleaks", "pip-audit", "package-names", "mcp-config"]
 
 
 def test_a_failure_for_an_unknown_scanner_removes_nothing():

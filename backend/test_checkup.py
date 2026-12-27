@@ -64,7 +64,7 @@ def test_first_run_writes_report_and_findings_json(project, tmp_path, monkeypatc
 
     payload = json.loads(_read(run_dir / "findings.json"))
     assert payload["date"] == date.today().isoformat()
-    assert payload["scanners_ran"] == ["semgrep", "gitleaks", "pip-audit", "trivy"]
+    assert payload["scanners_ran"] == ["semgrep", "gitleaks", "pip-audit", "trivy", "package-names", "mcp-config"]
     assert len(payload["findings"]) == 2
 
 
