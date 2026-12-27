@@ -24,7 +24,7 @@ from typing import Any, Iterable, Optional
 
 # A key/password/token value looks like:  api_key = "abc123"  or  password=abc123
 _SECRET_RE = re.compile(
-    r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)\b(\s*[:=]\s*)(['\"]?)([^'\"]{3,})\3"
+    r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key)\b(\s*[:=]\s*)(['\"]?)([^'\"]{1,})\3"
 )
 
 _SECRET_ENV_RE = re.compile(r"(?i)\b(api[_-]?key|secret|token|password|passwd|pwd)\b(\s*[:=]\s*)(\S{6,})")
