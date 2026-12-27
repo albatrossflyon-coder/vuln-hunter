@@ -480,7 +480,7 @@ def get_telemetry_summary(hours: int = 24) -> Dict[str, Any]:
     # indicator; revisit if it ever needs to be exact.
     total_findings = sum(scanner_volumes.values())
     total_ignored = sum(len(ignore_store.load_ignored(rp)) for rp in repo_paths)
-    fp_rate = (total_ignored / total_findings * 100.0) if total_findings else (100.0 if total_ignored else 0.0)
+    fp_rate = (total_ignored / total_findings * 100.0) if total_findings else 0.0
 
     success_rate = (completed / total * 100.0) if total else 100.0
     return {
