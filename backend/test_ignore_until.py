@@ -40,3 +40,12 @@ def test_ignore_without_until_still_hidden(tmp_path):
     _ignore(tmp_path, "")
     kept = ignore_store.filter_ignored(str(tmp_path), [dict(FINDING)])
     assert kept == [], "an ignore with no until date hides the finding as before"
+
+
+def test_damaged_until_date_keeps_hidden(tmp_path):
+    fp = ignore_store.fingerprint(dict(FINDING))
+    # manually write a damaged until date string into the ignore file
+    store = tmp_path / FILENAME
+    store.write_text(json.dumps({fp: {"rule_id": "r1", "path": "app.py", "until": "not-a-date"}}), encoding="utf-8")
+    kept = ignore_store.filter_ignored(str(tmp_path), [dict(FINDING)])
+    assert kept == [], "a damaged until date keeps the finding hidden"

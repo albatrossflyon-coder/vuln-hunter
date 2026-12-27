@@ -152,7 +152,6 @@ def filter_ignored(repo_path: str, findings: List[Dict[str, Any]]) -> List[Dict[
                         continue
                 except (ValueError, TypeError):
                     # Damaged until date - keep hiding as today
-                    kept.append(f)
                     continue
             # No until date, or until date is in the future, or damaged -> hide
             pass
