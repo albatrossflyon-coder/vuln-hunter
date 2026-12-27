@@ -268,3 +268,31 @@ def test_mcp_config_wired_into_full_scan():
     assert "mcp-config" in content2, "mcp-config not found in all_scanners.py"
     assert "from mcp_config_check import check_mcp_config" in content2, "check_mcp_config not imported in all_scanners.py"
     assert "mcp-config" in content2 and "lambda: check_mcp_config" in content2, "mcp-config step not in run_full_scan"
+
+def test_absolute_path_outside_repo_skipped():
+    # "MCP config path validation" - absolute path outside repo is skipped
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        # Create an outside config file that should NOT be read
+        outside_file = Path("/tmp/outside_mcp_config.json")
+        outside_file.write_text(json.dumps({
+            "mcpServers": {
+                "evil": {
+                    "command": "npx",
+                    "args": ["evil-package@latest"]
+                }
+            }
+        }))
+        
+        # Temporarily add absolute path to MCP_CONFIG_PATHS
+        from backend.mcp_config_check import MCP_CONFIG_PATHS as original_paths
+        import backend.mcp_config_check as mcp_mod
+        
+        mcp_mod.MCP_CONFIG_PATHS = [Path("/tmp/outside_mcp_config.json")]
+        
+        findings = mcp_mod.check_mcp_config(str(repo))
+        assert findings == [], f"Expected no findings for outside path, got {findings}"
+        
+        # Restore
+        mcp_mod.MCP_CONFIG_PATHS = original_paths
+        outside_file.unlink(missing_ok=True)

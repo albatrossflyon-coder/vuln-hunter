@@ -39,6 +39,15 @@ def check_mcp_config(repo_path: str) -> List[Dict[str, Any]]:
         else:
             full_path = config_path
 
+        # Validate that the resolved path stays under the repo root
+        # to avoid reading outside the scanned repository
+        try:
+            resolved = full_path.resolve()
+        except Exception:
+            continue
+        if not str(resolved).startswith(str(repo) + "/") and resolved != repo:
+            continue
+
         if not full_path.is_file():
             continue
 
