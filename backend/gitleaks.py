@@ -81,10 +81,7 @@ def run_gitleaks_scan(
         report_file = Path(report_path)
         if not report_file.exists() or report_file.stat().st_size == 0:
             return []  # empty report file = no leaks found
-        try:
-            payload = json.loads(report_file.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, ValueError):
-            payload = None
+        payload = json.loads(report_file.read_text(encoding="utf-8"))
         if not payload:
             return []  # null/empty payload = no leaks found
     finally:
