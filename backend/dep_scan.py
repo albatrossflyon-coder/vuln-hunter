@@ -74,7 +74,7 @@ def run_pip_audit_scan(repo_path: str) -> List[Dict[str, Any]]:
     if _is_self_scan(repo):
         cmd = [_pip_audit_executable(), "-f", "json"]
     else:
-        cmd = [_pip_audit_executable(), "-r", str(req_file), "-f", "json"]
+        cmd = [_pip_audit_executable(), "-r", str(req_file), "-f", "json", "--disable-pip", "--no-deps"]
 
     # stdin=DEVNULL: same fix as scanner.py's semgrep call -- a subprocess
     # spawned from an MCP server inherits its stdin (the JSON-RPC stdio pipe
