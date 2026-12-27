@@ -302,7 +302,7 @@ function ScanUrlBox() {
     }
   }
 
-  const sevCount = (sev: string) => result?.findings.filter((f) => f.severity.toLowerCase() === sev).length ?? 0;
+  const sevCount = (sev: string) => result?.findings.filter((f) => ({ error: "high", warning: "medium", info: "low", unknown: "low" }[f.severity.toLowerCase()] ?? f.severity.toLowerCase()) === sev).length ?? 0;
 
   return (
     <motion.div
