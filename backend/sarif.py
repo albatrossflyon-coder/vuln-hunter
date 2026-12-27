@@ -4,7 +4,7 @@ and other scanners. https://sarifweb.azurewebsites.net/
 """
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 SARIF_SCHEMA = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json"
 
@@ -19,7 +19,11 @@ EXPLOITABILITY_TO_LEVEL = {
 }
 
 
-def to_sarif(findings: List[Dict[str, Any]], tool_name: str = "vuln-hunter") -> Dict[str, Any]:
+def to_sarif(
+    findings: List[Dict[str, Any]],
+    tool_name: str = "vuln-hunter",
+    repo_root: Optional[str] = None,
+) -> Dict[str, Any]:
     rules_by_id: Dict[str, Dict[str, Any]] = {}
     results: List[Dict[str, Any]] = []
 
@@ -36,13 +40,38 @@ def to_sarif(findings: List[Dict[str, Any]], tool_name: str = "vuln-hunter") -> 
                 },
             }
 
-        try:
-            uri = Path(finding["path"]).as_posix()
-        except (TypeError, ValueError):
-            uri = finding["path"]
+        p = str(finding["path"]).replace("\\", "/")
+        if repo_root is not None:
+            root = str(repo_root).replace("\\", "/").rstrip("/")
+            if root.endswith(":"):
+                # Windows drive root (e.g., "C:"): skip root but keep the "/"
+                if p.startswith(root + "/"):
+                    uri = p[len(root):]
+                else:
+                    uri = p
+            elif p.startswith(root + "/"):
+                uri = p[len(root) + 1:]
+            else:
+                uri = p
+        else:
+            uri = p
 
-        start = int(finding.get("start_line") or 1)
-        end = int(finding.get("end_line") or start)
+        start_line = finding.get("start_line")
+        if start_line is None or start_line == "":
+            start = 1
+        else:
+            try:
+                start = int(start_line)
+            except (ValueError, TypeError):
+                start = 1
+        end_line = finding.get("end_line")
+        if end_line is None or end_line == "":
+            end = start
+        else:
+            try:
+                end = int(end_line)
+            except (ValueError, TypeError):
+                end = start
 
         results.append({
             "ruleId": rule_id,
