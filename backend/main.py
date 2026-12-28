@@ -111,8 +111,10 @@ class _SlidingWindowLimiter:
         otherwise the Retry-After in seconds. All-or-nothing: if any bucket is
         already full, nothing is recorded, so a refused request never eats
         quota from a bucket that still had room."""
-        now = time.monotonic()
+        if limit <= 0:  # same meaning as in require_scan_rate_limit: 0 disables
+            return 0
         with self._lock:
+            now = time.monotonic()  # under the lock, so concurrent hits stay ordered
             # Sweep at most once a minute: bounds the dict against a caller
             # rotating X-Forwarded-For / API keys to mint fresh buckets.
             if now - self._last_sweep > 60.0:
