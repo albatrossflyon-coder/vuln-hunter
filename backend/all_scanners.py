@@ -59,7 +59,7 @@ def _run_all(repo_path: str, steps, after: Optional[Callable[[str, int], None]] 
             findings.append(_failed_scanner_finding(repo_path, name, errors[name]))
         if after:
             after(name, step)
-    if len(errors) == len(steps):
+    if len(errors) == len(steps) and len(steps) > 0:
         raise RuntimeError("every scanner failed: " + "; ".join(f"{n}: {e}" for n, e in errors.items()))
     return findings
 
