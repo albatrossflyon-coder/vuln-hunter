@@ -216,6 +216,18 @@ def _parse_json_response(text: str) -> Dict[str, Any]:
         return {"explanation": text, "exploitability": "unknown", "suggested_fix": ""}
 
 
+_ALLOWED_LLM_KEYS = {"explanation", "exploitability", "suggested_fix"}
+
+
+def _allowed_llm_keys(parsed: Dict[str, Any]) -> Dict[str, Any]:
+    """Return only the three canonical LLM keys, filling defaults for missing."""
+    return {
+        "explanation": parsed.get("explanation", ""),
+        "exploitability": parsed.get("exploitability", "unknown"),
+        "suggested_fix": parsed.get("suggested_fix", ""),
+    }
+
+
 def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[str, Any]:
     # ponytail: SDK default read timeout is much longer -- since triage_all
     # blocks on every concurrent call finishing, one stuck request can stall
@@ -290,9 +302,8 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
         }
 
     text = (response.choices[0].message.content or "").strip()
-    parsed = _parse_json_response(text)
-
-    return {**finding, **parsed, "finding_type": "rule_confirmed"}
+    allowed = _allowed_llm_keys(_parse_json_response(text))
+    return {**finding, **allowed, "finding_type": "rule_confirmed"}
 
 
 def triage_all(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
