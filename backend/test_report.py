@@ -287,6 +287,26 @@ def test_finding_key_is_stable_across_line_movements():
     assert _finding_key(a) == _finding_key(b)
 
 
+def test_finding_key_treats_null_rule_id_like_missing_or_empty():
+    """A finding saved with rule_id=None must get the same identity key as
+    the same finding with rule_id missing or "", never the literal "None"."""
+    base = {
+        "path": "f.py",
+        "file": "f.py",
+        "start_line": 3,
+        "matched_code": "foo(x)",
+    }
+    null_rule = dict(base, rule_id=None)
+    missing_rule = dict(base)
+    empty_rule = dict(base, rule_id="")
+
+    assert _finding_key(null_rule) == _finding_key(missing_rule)
+    assert _finding_key(null_rule) == _finding_key(empty_rule)
+
+    # A real rule id still separates findings.
+    assert _finding_key(dict(base, rule_id="r")) != _finding_key(null_rule)
+
+
 def test_cli_write_report_end_to_end(tmp_path):
     """Seed a real telemetry DB in-process, then call write_report() directly
     (same code path the CLI runs) to confirm the HTML file is written and
@@ -390,6 +410,7 @@ if __name__ == "__main__":
     test_script_tags_escaped()
     test_no_before_scan_shows_still_open()
     test_finding_key_is_stable_across_line_movements()
+    test_finding_key_treats_null_rule_id_like_missing_or_empty()
     test_cli_end_to_end()
     print("All report tests passed.")
 
