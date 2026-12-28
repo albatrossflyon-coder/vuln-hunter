@@ -91,6 +91,10 @@ def _finding_scanner(f: dict[str, Any]) -> str:
     if scanner:
         return scanner
     rule_id = str(f.get("rule_id", "") or "").lower()
+    if rule_id.startswith("scanner-failed."):
+        failed = rule_id.split(".", 1)[1].strip()
+        if failed:
+            return failed
     for name in _KNOWN_SCANNERS:
         if rule_id == name or rule_id.startswith(name + "."):
             return name
