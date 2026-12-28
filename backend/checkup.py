@@ -74,6 +74,10 @@ def _today() -> str:
 
 
 def _resolve_folders(project_folder: str, out_folder: str) -> tuple[Path, Path]:
+    if not project_folder:
+        raise ValueError("project folder is required")
+    if not out_folder:
+        raise ValueError("output folder is required")
     project = Path(str(project_folder)).expanduser().resolve()
     if not project.is_dir():
         raise ValueError(f"project folder not found or not a folder: {project}")
