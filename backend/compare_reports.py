@@ -47,7 +47,7 @@ def _safe(value: Any) -> str:
 
 
 def _badge_class(severity: str) -> str:
-    name = str(severity or "").lower()
+    name = str(severity or "").strip().lower()
     return name if name in _KNOWN_SEVERITIES else "info"
 
 
