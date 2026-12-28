@@ -202,7 +202,7 @@ def _enrich_with_source(item: Dict[str, Any]) -> Dict[str, Any]:
 
     snippet = ""
     matched_code = ""
-    if path.exists() and not _is_never_read(path):
+    if path.is_file() and not _is_never_read(path):
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         context_start = max(0, start_line - 4)
         context_end = min(len(lines), end_line + 3)
