@@ -45,7 +45,7 @@ def _map_severity_to_exploitability(findings):
     for f in findings:
         if f.get("exploitability"):
             continue
-        raw = (f.get("severity") or "UNKNOWN").upper()
+        raw = str(f.get("severity") or "UNKNOWN").upper()
         f["exploitability"] = _SEVERITY_TO_EXPLOITABILITY.get(raw, "unknown")
         f.setdefault("explanation", "")
         f.setdefault("suggested_fix", "")
