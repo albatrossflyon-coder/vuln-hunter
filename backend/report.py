@@ -79,9 +79,9 @@ def _severity(f: dict[str, Any]) -> str:
 
 
 def _is_gitleaks(f: dict[str, Any]) -> bool:
-    if str(f.get("scanner", "") or "").lower() == "gitleaks":
+    if str(f.get("scanner", "") or "").strip().lower() == "gitleaks":
         return True
-    rule_id = str(f.get("rule_id", "") or "").lower()
+    rule_id = str(f.get("rule_id", "") or "").strip().lower()
     return rule_id == "gitleaks" or rule_id.startswith("gitleaks.")
 
 
@@ -90,7 +90,7 @@ def _finding_scanner(f: dict[str, Any]) -> str:
     scanner = str(f.get("scanner", "") or "").strip().lower()
     if scanner:
         return scanner
-    rule_id = str(f.get("rule_id", "") or "").lower()
+    rule_id = str(f.get("rule_id", "") or "").strip().lower()
     if rule_id.startswith("scanner-failed."):
         failed = rule_id.split(".", 1)[1].strip()
         if failed:
