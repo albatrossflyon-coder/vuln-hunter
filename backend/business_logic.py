@@ -154,9 +154,15 @@ def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any
 
 
 def _parse_json_array(text: str) -> List[Dict[str, Any]]:
+    if text is None:
+        return []
     stripped = text.strip()
     if stripped.startswith("```"):
-        stripped = stripped.split("\n", 1)[1] if "\n" in stripped else stripped
+        stripped = stripped.split("\n", 1)[1] if "\n" in stripped else stripped[3:]
+        # A model can glue the language tag to a single-line fence
+        # (```json[...]```); drop it so the payload starts at the array.
+        if stripped[:1].isalpha():
+            stripped = stripped.lstrip("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ").lstrip()
         if stripped.endswith("```"):
             stripped = stripped.rsplit("```", 1)[0]
         stripped = stripped.strip()
