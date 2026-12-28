@@ -139,6 +139,8 @@ def _load_saved(path: Path) -> dict[str, Any]:
     findings = data.get("findings")
     if not isinstance(findings, list):
         raise ValueError(f"{path} does not hold a findings list")
+    if not all(isinstance(finding, dict) for finding in findings):
+        raise ValueError(f"{path} does not hold a findings list of objects")
     return data
 
 
