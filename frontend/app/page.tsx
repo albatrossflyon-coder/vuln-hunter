@@ -33,6 +33,7 @@ const EXPLOITABILITY_STYLES: Record<string, string> = {
 
 export default function Home() {
   const [repoPath, setRepoPath] = useState("");
+  const [scannedPath, setScannedPath] = useState("");
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -47,7 +48,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          repo_path: repoPath.trim(),
+          repo_path: scannedPath,
           fingerprint: f.fingerprint,
           rule_id: f.rule_id,
           path: f.path,
@@ -67,6 +68,7 @@ export default function Home() {
     const path = repoPath.trim();
     if (!path || loading) return;
 
+    setScannedPath(path);
     setLoading(true);
     setError(null);
     setFindings(null);

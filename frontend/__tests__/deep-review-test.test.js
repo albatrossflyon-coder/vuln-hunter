@@ -70,10 +70,10 @@ async function runScanWith({ repoPath, deepReview }) {
   };
   const noop = () => {};
   const fn = new Function(
-    'repoPath', 'loading', 'deepReview', 'setLoading', 'setError', 'setFindings', 'API_URL', 'fetch',
+    'repoPath', 'loading', 'deepReview', 'setLoading', 'setError', 'setFindings', 'API_URL', 'fetch', 'setScannedPath',
     `return (async () => {${body}})();`,
   );
-  await fn(repoPath, false, deepReview, noop, noop, noop, 'http://api', fetchStub);
+  await fn(repoPath, false, deepReview, noop, noop, noop, 'http://api', fetchStub, noop);
   return calls;
 }
 
@@ -120,4 +120,48 @@ test('diff scan is recorded in telemetry with a static tool name', () => {
   assert.match(handler, /telemetry\.complete_scan\(scan_id/);
   assert.doesNotMatch(handler, /deep_review=\{request\.deep_review\}/,
     'tool name must not contain the True/False flag, it breaks grouping');
+});
+
+// --- Ignore: it must persist against the repo the scan ran on, not the text now in the box ---
+// A path typed after a scan must never decide where "mark safe" is written: that ignore
+// lives in the scanned repo's own .vulnhunter-ignore.json.
+async function ignoreWith({ repoPath, scannedPath, f }) {
+  const body = functionBody(page, 'async function ignoreFinding(f: Finding)');
+  const calls = [];
+  const fetchStub = async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, json: async () => ({ status: 'ignored' }) };
+  };
+  const noop = () => {};
+  const fn = new Function(
+    'f', 'repoPath', 'scannedPath', 'setIgnoring', 'setFindings', 'API_URL', 'fetch',
+    `return (async () => {${body}})();`,
+  );
+  await fn(f, repoPath, scannedPath, noop, noop, 'http://api', fetchStub);
+  return calls;
+}
+
+test('ignore writes to the repo that was scanned, not the current input value', async () => {
+  const f = { fingerprint: 'fp-1', rule_id: 'semgrep.python', path: 'src/a.py' };
+  const calls = await ignoreWith({
+    repoPath: ' /user/edited/this ',
+    scannedPath: '/repo/that/was/scanned',
+    f,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://api/ignore');
+  const sent = JSON.parse(calls[0].options.body);
+  assert.equal(sent.repo_path, '/repo/that/was/scanned');
+  assert.equal(sent.fingerprint, 'fp-1');
+  assert.equal(sent.rule_id, 'semgrep.python');
+  assert.equal(sent.path, 'src/a.py');
+  assert.equal(sent.reason, 'marked safe from dashboard');
+});
+
+test('ignore still reports the finding the button was clicked on', async () => {
+  const f = { fingerprint: 'fp-2', rule_id: 'gitleaks.key', path: 'conf.yml' };
+  const calls = await ignoreWith({ repoPath: ' /r ', scannedPath: '/r', f });
+  const sent = JSON.parse(calls[0].options.body);
+  assert.equal(sent.fingerprint, 'fp-2');
+  assert.equal(sent.rule_id, 'gitleaks.key');
 });
