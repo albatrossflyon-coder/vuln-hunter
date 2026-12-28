@@ -28,10 +28,16 @@ def _mask_value(value: Any) -> Any:
     if isinstance(value, str):
         return mask_secrets(value)
     if isinstance(value, dict):
-        return {
-            mask_secrets(str(key)): _mask_value(item)
-            for key, item in value.items()
-        }
+        masked: dict[str, Any] = {}
+        for key, item in value.items():
+            masked_key = mask_secrets(str(key))
+            unique_key = masked_key
+            suffix = 2
+            while unique_key in masked:
+                unique_key = f"{masked_key}#{suffix}"
+                suffix += 1
+            masked[unique_key] = _mask_value(item)
+        return masked
     if isinstance(value, (list, tuple)):
         return [_mask_value(item) for item in value]
     return value
