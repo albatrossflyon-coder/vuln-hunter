@@ -112,3 +112,23 @@ def test_enrich_broken_path_that_is_a_directory_does_not_crash():
 
     assert result["snippet"] == ""
     assert result["matched_code"] == ""
+
+
+def test_enrich_start_line_zero_handled_correctly():
+    """Test that start_line=0 produces correct matched_code (regression test).
+
+    The original code had a bug where lines[start_line - 1 : end_line]
+    would produce lines[-1 : 1] = [] when start_line=0, causing matched_code
+    to be empty incorrectly.
+    """
+    with tempfile.TemporaryDirectory(prefix="vh_enrich_") as tmp:
+        src = Path(tmp) / "app.py"
+        src.write_text("line1\nline2\nline3\nline4\nline5\n", encoding="utf-8")
+
+        # start_line=0 should still produce meaningful matched_code
+        result = _enrich_with_source(_semgrep_item(src, 0, 3))
+
+        # matched_code should contain the matched lines, not be empty
+        assert result["matched_code"] != "", (
+            "matched_code should not be empty even when start_line=0"
+        )
