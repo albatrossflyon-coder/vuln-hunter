@@ -51,6 +51,8 @@ def _is_never_read(path: Path) -> bool:
 
 def _semgrep_executable() -> str:
     """Resolve semgrep.exe next to the current interpreter (works inside a venv)."""
+    if not sys.executable:
+        return "semgrep"  # sys.executable can be "" or None; Path(None) would raise
     candidate = Path(sys.executable).parent / ("semgrep.exe" if sys.platform == "win32" else "semgrep")
     return str(candidate) if candidate.exists() else "semgrep"
 
