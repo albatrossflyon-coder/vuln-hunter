@@ -19,7 +19,11 @@ EXPLOITABILITY_TO_LEVEL = {
 }
 
 
-def to_sarif(findings: List[Dict[str, Any]], tool_name: str = "vuln-hunter") -> Dict[str, Any]:
+def to_sarif(
+    findings: List[Dict[str, Any]],
+    tool_name: str = "vuln-hunter",
+    repo_root: Optional[str] = None,
+) -> Dict[str, Any]:
     rules_by_id: Dict[str, Dict[str, Any]] = {}
     results: List[Dict[str, Any]] = []
 
@@ -36,8 +40,18 @@ def to_sarif(findings: List[Dict[str, Any]], tool_name: str = "vuln-hunter") -> 
                 },
             }
 
+        # Normalize path: if repo_root given, make path relative with forward slashes;
+        # otherwise keep byte-for-byte unchanged.
         try:
-            uri = Path(finding["path"]).as_posix()
+            p = str(finding["path"]).replace("\\", "/")
+            if repo_root is not None:
+                root = str(repo_root).replace("\\", "/").rstrip("/")
+                if p.startswith(root + "/"):
+                    uri = p[len(root) + 1 :]
+                else:
+                    uri = p
+            else:
+                uri = p
         except (TypeError, ValueError):
             uri = finding["path"]
 
