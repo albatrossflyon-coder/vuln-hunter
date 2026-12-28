@@ -232,5 +232,7 @@ def _as_string(value: Any) -> str | None:
     if value is None:
         return None
     if isinstance(value, list):
-        return "; ".join(str(v) for v in value)
-    return str(value)
+        parts = [str(v) for v in value if v is not None]
+        return "; ".join(part for part in parts if part) or None
+    text = str(value)
+    return text or None
