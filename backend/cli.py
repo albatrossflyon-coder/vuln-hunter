@@ -53,7 +53,7 @@ def _format_scan_time(value) -> str:
         return _dt.datetime.fromtimestamp(
             float(value), _dt.timezone.utc
         ).strftime("%Y-%m-%d %H:%M:%S")
-    except (TypeError, ValueError, OSError):
+    except (TypeError, ValueError, OSError, OverflowError):
         return str(value)
 
 
