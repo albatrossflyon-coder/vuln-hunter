@@ -127,3 +127,11 @@ def test_broken_rows_do_not_break_the_whole_list():
     findings = _resolve([broken_without_id, broken_without_path, _row()])
     assert [str(f.id) for f in findings] == ["fid-2", "fid-1"]
     assert findings[0].path == ""
+
+def test_finding_id_zero_is_included():
+    """Finding with finding_id=0 should NOT be skipped - this fixes a real fault of lost data."""
+    rows = [{"finding_id": 0, "rule_id": "id", "message": "msg", "severity": "HIGH", 
+             "path": "p", "start_line": 1}]
+    findings = _resolve(rows)
+    assert len(findings) == 1, f"Expected 1 finding, got {len(findings)}"
+    assert findings[0].id == "0", f"Expected id='0', got {findings[0].id}"
