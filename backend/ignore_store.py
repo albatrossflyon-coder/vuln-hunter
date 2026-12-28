@@ -9,7 +9,10 @@ line-number-based, so it survives unrelated edits shifting line numbers.
 
 import hashlib
 import json
+import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -50,20 +53,53 @@ def _store_path(repo_path: str) -> Path:
     return root / IGNORE_FILENAME
 
 
+def _keep_broken_store(store: Path) -> None:
+    """Keep an unreadable store beside itself, so the entries it still holds
+    are not lost when a later write replaces it."""
+    backup = store.with_name(store.name + ".broken")
+    if backup.exists() and backup.read_bytes() == store.read_bytes():
+        return
+    shutil.copy2(store, backup)
+    print(f"warning: {store.name} could not be read; kept a copy at {backup.name}")
+
+
+def _write_ignored(repo_path: str, ignored: Dict[str, Dict[str, Any]]) -> None:
+    """Write the store atomically: a stop in the middle leaves the old file."""
+    store = _store_path(repo_path)
+    fd, tmp = tempfile.mkstemp(dir=store.parent, prefix=store.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(ignored, indent=2))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, store)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def load_ignored(repo_path: str) -> Dict[str, Dict[str, Any]]:
     store = _store_path(repo_path)
     if not store.exists():
         return {}
     try:
-        return json.loads(store.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        ignored = json.loads(store.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        _keep_broken_store(store)
         return {}
+    if not isinstance(ignored, dict):
+        _keep_broken_store(store)
+        return {}
+    return ignored
 
 
 def add_ignore(repo_path: str, fingerprint_id: str, rule_id: str = "", path: str = "", reason: str = "") -> str:
     ignored = load_ignored(repo_path)
     ignored[fingerprint_id] = {"rule_id": rule_id, "path": path, "reason": reason}
-    _store_path(repo_path).write_text(json.dumps(ignored, indent=2), encoding="utf-8")
+    _write_ignored(repo_path, ignored)
     return fingerprint_id
 
 
@@ -72,7 +108,7 @@ def remove_ignore(repo_path: str, fingerprint_id: str) -> bool:
     if fingerprint_id not in ignored:
         return False
     del ignored[fingerprint_id]
-    _store_path(repo_path).write_text(json.dumps(ignored, indent=2), encoding="utf-8")
+    _write_ignored(repo_path, ignored)
     return True
 
 
