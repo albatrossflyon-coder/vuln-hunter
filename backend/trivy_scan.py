@@ -44,7 +44,7 @@ def _trivy_executable() -> str:
     if found:
         return found
     go_bin = Path.home() / "go" / "bin" / ("trivy.exe" if sys.platform == "win32" else "trivy")
-    return str(go_bin) if go_bin.exists() else "trivy"
+    return str(go_bin) if go_bin.is_file() else "trivy"
 
 
 def run_trivy_scan(repo_path: str) -> List[Dict[str, Any]]:
