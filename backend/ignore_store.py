@@ -1,16 +1,15 @@
 """Persistent per-repo suppression list, so a finding marked "safe, don't flag
 again" doesn't resurface on every re-scan. Stored as a small JSON file at the
-root of the scanned target, analogous to a lockfile — not a database, since
+root of the scanned target, analogous to a lockfile - not a database, since
 this needs zero setup and travels with the repo if committed.
-
 Fingerprint is content-based (rule + path + normalized matched code), not
 line-number-based, so it survives unrelated edits shifting line numbers.
 """
-
 import hashlib
 import json
 import os
 import re
+import stat
 import shutil
 import tempfile
 from pathlib import Path
@@ -20,10 +19,11 @@ IGNORE_FILENAME = ".vulnhunter-ignore.json"
 
 
 def fingerprint(finding: Dict[str, Any]) -> str:
-    """Identity based on the exact matched vulnerable code only — not the
-    padded display snippet — so edits *near* (not in) the finding don't
+    """Identity based on the exact matched vulnerable code only - not the
+    padded display snippet - so edits *near* (not in) the finding don't
     change its identity. Falls back to `snippet` for older callers/tests
-    that don't have `matched_code`."""
+    that don't have `matched_code`.
+    """
     code = finding.get("matched_code") or finding.get("snippet", "")
     rule_id = finding.get("rule_id", "")
     path = finding.get("path", "")
@@ -40,7 +40,8 @@ def fingerprint(finding: Dict[str, Any]) -> str:
 
 def _normalize(code: str) -> str:
     """Strip 'N: ' line-number prefixes (if present) and surrounding whitespace
-    per line, so cosmetic reformatting doesn't change the fingerprint."""
+    per line, so cosmetic reformatting doesn't change the fingerprint.
+    """
     lines = []
     for line in code.splitlines():
         lines.append(re.sub(r"^\s*\d+:\s", "", line).strip())
@@ -55,11 +56,20 @@ def _store_path(repo_path: str) -> Path:
 
 def _keep_broken_store(store: Path) -> None:
     """Keep an unreadable store beside itself, so the entries it still holds
-    are not lost when a later write replaces it."""
+    are not lost when a later write replaces it. Best effort only: when the
+    store cannot be read or copied (permissions, or it vanished meanwhile),
+    load_ignored must still return an empty list instead of raising.
+    """
     backup = store.with_name(store.name + ".broken")
-    if backup.exists() and backup.read_bytes() == store.read_bytes():
+    try:
+        if backup.exists() and backup.read_bytes() == store.read_bytes():
+            return
+    except OSError:
+        pass
+    try:
+        shutil.copy2(store, backup)
+    except OSError:
         return
-    shutil.copy2(store, backup)
     print(f"warning: {store.name} could not be read; kept a copy at {backup.name}")
 
 
@@ -72,6 +82,11 @@ def _write_ignored(repo_path: str, ignored: Dict[str, Dict[str, Any]]) -> None:
             fh.write(json.dumps(ignored, indent=2))
             fh.flush()
             os.fsync(fh.fileno())
+        try:
+            os.chmod(tmp, stat.S_IMODE(store.stat().st_mode))
+        except OSError:
+            # No previous store (or it vanished): keep mkstemp's private mode.
+            pass
         os.replace(tmp, store)
     except BaseException:
         try:
