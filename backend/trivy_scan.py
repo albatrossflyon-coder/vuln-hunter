@@ -80,9 +80,9 @@ def run_trivy_scan(repo_path: str) -> List[Dict[str, Any]]:
 
 
 def _to_finding(vuln: Dict[str, Any], target: str, repo_path: str) -> Dict[str, Any]:
-    name = vuln["PkgName"]
+    name = vuln.get("PkgName", "unknown")
     version = vuln.get("InstalledVersion", "unknown")
-    vuln_id = vuln["VulnerabilityID"]
+    vuln_id = vuln.get("VulnerabilityID", "unknown")
     fixed = vuln.get("FixedVersion")
     # trivy's Target is relative to the scan root; resolve to an absolute path
     # matching dep_scan.py's convention so ignore_store fingerprints line up

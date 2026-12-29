@@ -106,7 +106,7 @@ def main():
         except (KeyError, ValueError, TypeError):
             pass
 
-    sarif_doc = to_sarif(findings)
+    sarif_doc = to_sarif(findings, repo_root=repo_path)
     out_path = Path(args.sarif_out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(sarif_doc, indent=2))

@@ -83,12 +83,8 @@ def compare_findings(
             gone.append(f)
 
     new: list[dict[str, Any]] = []
-    for f in after_list:
-        key = finding_key(f)
-        if after_left.get(key, 0):
-            after_left[key] -= 1
-            new.append(f)
-
+    for remaining in after_by_key.values():
+        new.extend(remaining)
     ran = None if scanners_ran is None else {
         str(name).strip().lower() for name in scanners_ran if str(name).strip()
     }
@@ -122,7 +118,9 @@ def _finding_block(f: dict[str, Any], repo_path: str) -> str:
     message = _safe(f.get("message", ""))
     fix = _safe(_fix(f))
     path = _safe(_short_path(f.get("file") or f.get("path"), repo_path))
-    line = f.get("line", f.get("start_line"))
+    line = f.get("line")
+    if line in (None, ""):
+        line = f.get("start_line")
     loc = f"{path}:{_safe(line)}" if line not in (None, "") else path
     if _is_gitleaks(f):
         snippet = ""

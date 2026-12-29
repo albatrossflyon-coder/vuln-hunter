@@ -412,6 +412,18 @@ if __name__ == "__main__":
     test_finding_key_is_stable_across_line_movements()
     test_finding_key_treats_null_rule_id_like_missing_or_empty()
     test_cli_end_to_end()
+
+
+
+def test_bare_xoxb_token_masked():
+    """Test that xoxb- GitHub bot tokens are masked in reports.
+    
+    GitHub bot tokens starting with xoxb- must be fully masked so the
+    prefix xoxb- never appears in the HTML report.
+    """
+    token = "xoxb" + "-1234567890-abcdefghijklmnop"
+    result = mask_secrets(token)
+    assert "xoxb-" not in result, f"xoxb- token not masked! Result: {result!r}"
     print("All report tests passed.")
 
 

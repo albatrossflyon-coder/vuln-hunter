@@ -262,6 +262,9 @@ function SeverityBar({ sev }: { sev: Summary["severity_breakdown"] }) {
 type ScanUrlFinding = { severity: string };
 type ScanUrlResult = { total: number; ignored_count: number; findings: ScanUrlFinding[] };
 
+// semgrep reports error, warning and info: count them under the names shown on the page.
+const SCANNER_SEVERITY: Record<string, string> = { error: "high", warning: "medium", info: "low" };
+
 function ScanUrlBox() {
   const [url, setUrl] = useState("");
   const [password, setPassword] = useState("");
@@ -302,7 +305,7 @@ function ScanUrlBox() {
     }
   }
 
-  const sevCount = (sev: string) => result?.findings.filter((f) => f.severity.toLowerCase() === sev).length ?? 0;
+  const sevCount = (sev: string) => result?.findings.filter((f) => (SCANNER_SEVERITY[f.severity.toLowerCase()] ?? f.severity.toLowerCase()) === sev).length ?? 0;
 
   return (
     <motion.div
@@ -474,7 +477,7 @@ function ScanDetailsPanel() {
       setFindings(result.data?.findingsForScan || []);
       setStatus("done");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to fetch scan details");
+      setError(e instanceof Error ? e.message : typeof e === "string" ? e : "Failed to fetch scan details");
       setStatus("error");
     }
   }

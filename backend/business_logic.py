@@ -170,6 +170,20 @@ def _parse_json_array(text: str) -> List[Dict[str, Any]]:
         parsed = json.loads(stripped)
         return parsed if isinstance(parsed, list) else []
     except json.JSONDecodeError:
+        # Models sometimes wrap the array in prose or an unfenced code block
+        # despite instructions. Locate an embedded JSON array so findings are
+        # not silently dropped.
+        decoder = json.JSONDecoder()
+        for start, char in enumerate(stripped):
+            if char != "[":
+                continue
+            try:
+                parsed, _ = decoder.raw_decode(stripped, start)
+            except json.JSONDecodeError:
+                continue
+            # Skip lists of anything else, such as a "[1]" citation in the prose.
+            if parsed and all(isinstance(item, dict) for item in parsed):
+                return parsed
         return []
 
 

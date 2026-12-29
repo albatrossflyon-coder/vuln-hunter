@@ -201,6 +201,7 @@ wrapper, no text before or after it:
 
 def _parse_json_response(text: str) -> Dict[str, Any]:
     """Claude sometimes wraps JSON in ```json fences despite instructions not to. Strip them."""
+    text = text or ""
     stripped = text.strip()
     if stripped.startswith("```"):
         stripped = stripped.split("\n", 1)[1] if "\n" in stripped else stripped
@@ -248,11 +249,11 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
         }
 
     user_message = (
-        f"Rule: {finding['rule_id']}\n"
-        f"Severity (from scanner): {finding['severity']}\n"
+        f"Rule: {finding.get('rule_id', 'unknown')}\n"
+        f"Severity (from scanner): {finding.get('severity', 'unknown')}\n"
         f"CWE: {finding.get('cwe', 'n/a')}\n"
-        f"Scanner message: {finding['message']}\n\n"
-        f"Source snippet (line numbers as in file):\n{finding['snippet']}"
+        f"Scanner message: {finding.get('message', 'no message')}\n\n"
+        f"Source snippet (line numbers as in file):\n{finding.get('snippet', '')}"
     )
 
     # Handle empty responses: retry once, then fall back to unknown

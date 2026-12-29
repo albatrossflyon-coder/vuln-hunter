@@ -89,6 +89,7 @@ def scanner_for_rule_id(rule_id: str) -> str:
     see all_scanners.py callers (gitleaks.py/dep_scan.py/trivy_scan.py each
     prefix their rule_id; scanner.py's semgrep findings use the bare
     check_id, no prefix)."""
+    rule_id = str(rule_id or "")
     for prefix in ("gitleaks.", "pip-audit.", "trivy."):
         if rule_id.startswith(prefix):
             return prefix.rstrip(".")
@@ -374,15 +375,27 @@ def list_mcp_pids() -> List[int]:
             if not Path(cmdline[0]).name.lower().startswith("python"):
                 continue
             script = None
-            for part in cmdline[1:]:
-                if part in ("-c", "-m"):
+            for i, part in enumerate(cmdline[1:]):
+                if part == "-m" and i + 1 < len(cmdline[1:]):
+                    script = cmdline[1:][i + 1]
+                    break
+                if part == "-c":
                     break
                 if part.startswith("-"):
                     continue
                 script = part
                 break
-            if script is None or Path(script).name != "mcp_server.py":
+            if script is None:
                 continue
+            script_name = Path(script).name
+            if script_name not in ("mcp_server.py", "mcp_server"):
+                continue
+            # Normalize mcp_server to mcp_server.py for path comparison
+            if script_name == "mcp_server":
+                if Path(script).is_absolute():
+                    script = str(Path(script).with_suffix(".py"))
+                else:
+                    script = str(Path(script).parent / (Path(script).name + ".py"))
             script_path = Path(script)
             if not script_path.is_absolute():
                 script_path = Path(p.cwd()) / script_path
@@ -412,11 +425,12 @@ def reconcile_stale(timeout_sec: int = STALL_TIMEOUT_SEC) -> int:
                 if alive
                 else "mcp_server.py process no longer running -- scan lost with it"
             )
-            conn.execute(
-                "UPDATE scans SET status = ?, end_time = ?, duration_sec = ?, error_reason = ? WHERE scan_id = ?",
+            cursor = conn.execute(
+                "UPDATE scans SET status = ?, end_time = ?, duration_sec = ?, error_reason = ? "
+                "WHERE scan_id = ? AND status = 'RUNNING'",
                 (status, now, now - row["start_time"], reason, row["scan_id"]),
             )
-            resolved += 1
+            resolved += cursor.rowcount
     return resolved
 
 

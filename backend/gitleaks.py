@@ -91,8 +91,8 @@ def run_gitleaks_scan(
 
 
 def _to_finding(item: Dict[str, Any], repo_path: str) -> Dict[str, Any]:
-    path = str((Path(repo_path) / item["File"]).resolve())
-    commit = item.get("Commit", "unknown")
+    path = str((Path(repo_path) / item.get("File", "unknown")).resolve())
+    commit = item.get("Commit") or "unknown"
     author = item.get("Author", "unknown")
     date = item.get("Date", "an unknown date")
 

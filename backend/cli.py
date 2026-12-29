@@ -41,8 +41,8 @@ def _print_findings(findings, as_json: bool) -> None:
         return
     print(f"{len(findings)} finding(s):\n")
     for f in findings:
-        print(f"[{f.get('severity', '?')}] {f['rule_id']} -- {f['path']}:{f['start_line']}")
-        print(f"  {f['message']}\n")
+        print(f"[{f.get('severity', '?')}] {f.get('rule_id', '?')} -- {f.get('path', '?')}:{f.get('start_line', '?')}")
+        print(f"  {f.get('message', '')}\n")
 
 
 def _format_scan_time(value) -> str:

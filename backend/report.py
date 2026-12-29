@@ -51,7 +51,7 @@ BARE_KEY_PATTERNS = [
     r'github_pat_[a-zA-Z0-9_-]+',
     r'AKIA[a-zA-Z0-9]+',
     r'sk-[a-zA-Z0-9]+',
-    r'xox[pad]-[a-zA-Z0-9-]+',
+    r'xox[padb]-[a-zA-Z0-9-]+',
 ]
 
 
@@ -198,7 +198,9 @@ def _fix(f: dict[str, Any]) -> str:
     for key in ("suggested_fix", "explanation", "ai_reasoning"):
         val = f.get(key)
         if val:
-            return str(val).strip()
+            text = str(val).strip()
+            if text:
+                return text
     return ""
 
 
