@@ -55,8 +55,22 @@ def to_sarif(
         except (TypeError, ValueError):
             uri = finding["path"]
 
-        start = int(finding.get("start_line") or 1)
-        end = int(finding.get("end_line") or start)
+        start_line = finding.get("start_line")
+        if start_line is None or start_line == "":
+            start = 1
+        else:
+            try:
+                start = int(start_line)
+            except (ValueError, TypeError):
+                start = 1
+        end_line = finding.get("end_line")
+        if end_line is None or end_line == "":
+            end = start
+        else:
+            try:
+                end = int(end_line)
+            except (ValueError, TypeError):
+                end = start
 
         exploitability = finding.get("exploitability")
         level = EXPLOITABILITY_TO_LEVEL.get(exploitability, "note") if isinstance(exploitability, str) else "note"

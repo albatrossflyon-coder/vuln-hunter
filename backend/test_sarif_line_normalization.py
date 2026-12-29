@@ -40,3 +40,15 @@ def test_real_line_numbers_are_kept():
     }])
     region = doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]
     assert region == {"startLine": 7, "endLine": 9}
+
+def test_non_numeric_start_line_defaults_to_one():
+    """A finding whose start_line is not a number must not crash SARIF export."""
+    doc = to_sarif([{
+        "rule_id": "r1",
+        "path": "a.py",
+        "start_line": "invalid",
+        "end_line": None,
+        "message": "m",
+    }])
+    region = doc["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]
+    assert region == {"startLine": 1, "endLine": 1}
