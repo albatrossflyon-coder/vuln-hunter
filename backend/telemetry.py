@@ -90,6 +90,8 @@ def scanner_for_rule_id(rule_id: str) -> str:
     prefix their rule_id; scanner.py's semgrep findings use the bare
     check_id, no prefix)."""
     rule_id = str(rule_id or "")
+    if rule_id.startswith("scanner-failed."):  # all_scanners.py: scanner-failed.<scanner>
+        return rule_id[len("scanner-failed."):] or "semgrep"
     for prefix in ("gitleaks.", "pip-audit.", "trivy."):
         if rule_id.startswith(prefix):
             return prefix.rstrip(".")

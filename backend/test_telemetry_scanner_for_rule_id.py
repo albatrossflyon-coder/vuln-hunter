@@ -34,3 +34,8 @@ def test_scanner_for_rule_id_handles_null_rule_id_from_finding():
     finding = {"rule_id": None, "path": "app.py", "start_line": 7}
 
     assert telemetry.scanner_for_rule_id(finding.get("rule_id", "")) == "semgrep"
+
+
+@pytest.mark.parametrize("name", ["gitleaks", "pip-audit", "trivy", "semgrep"])
+def test_failed_scanner_counts_under_its_own_name(name):
+    assert telemetry.scanner_for_rule_id(f"scanner-failed.{name}") == name
