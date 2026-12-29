@@ -105,6 +105,7 @@ def load_ignored(repo_path: str) -> Dict[str, Dict[str, Any]]:
     except (OSError, ValueError):
         _keep_broken_store(store)
         return {}
+    # Non-dict JSON (e.g. [], null, "") would violate the return type and crash callers
     if not isinstance(ignored, dict):
         _keep_broken_store(store)
         return {}
