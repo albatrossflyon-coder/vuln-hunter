@@ -8,25 +8,29 @@ Run: python3 -m pytest backend/test_triage_model_response_isolation.py -v
 
 import json
 import sys
+import types
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-# Minimal mock for when openai is not installed
+# Minimal mock for when openai is not installed (save the original so later test files are unaffected).
+_saved_openai = sys.modules.get("openai")
 try:
     import openai  # noqa: F401
 except ModuleNotFoundError:
-    _openai = types.ModuleType("openai") if "types" not in dir() else __import__("types")
-    try:
-        from types import ModuleType
-    except ImportError:
-        pass
-    _openai = __import__("types").ModuleType("openai")
+    _openai = types.ModuleType("openai")
     _openai.OpenAI = type("OpenAI", (), {})
     sys.modules["openai"] = _openai
 
 import triage
+
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+if _saved_openai is None:
+    sys.modules.pop("openai", None)
+else:
+    sys.modules["openai"] = _saved_openai
 
 
 SAMPLE_FINDING = {

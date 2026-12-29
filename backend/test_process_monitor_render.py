@@ -78,6 +78,15 @@ textual.app = textual_app
 textual.containers = textual_containers
 textual.widgets = textual_widgets
 
+# Save originals BEFORE stubbing so we can restore them after the imports below.
+_stubbed_originals = {
+    name: sys.modules.get(name)
+    for name in (
+        "psutil", "requests", "rich", "rich.text", "textual",
+        "textual.app", "textual.containers", "textual.widgets",
+    )
+}
+
 sys.modules.update(
     {
         "psutil": psutil,
@@ -94,14 +103,24 @@ sys.modules.update(
 import telemetry  # noqa: E402
 import dashboard_tui  # noqa: E402
 
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+for _name, _orig in _stubbed_originals.items():
+    if _orig is None:
+        sys.modules.pop(_name, None)
+    else:
+        sys.modules[_name] = _orig
+
+del _stubbed_originals
+
 
 def _render(monkeypatch, pids):
     if isinstance(pids, Exception):
         def broken():
             raise pids
-        monkeypatch.setattr(telemetry, "list_mcp_pids", broken)
+        monkeypatch.setattr(dashboard_tui.telemetry, "list_mcp_pids", broken)
     else:
-        monkeypatch.setattr(telemetry, "list_mcp_pids", lambda: pids)
+        monkeypatch.setattr(dashboard_tui.telemetry, "list_mcp_pids", lambda: pids)
     return dashboard_tui.ProcessMonitor(id="proc-monitor").render().plain
 
 

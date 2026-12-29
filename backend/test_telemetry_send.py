@@ -23,6 +23,10 @@ sys.path.insert(0, str(HERE))
 
 # psutil/requests are not installed on every box. Stub only what telemetry.py
 # imports at module load, before importing it.
+# Save originals so later test files that import the real modules are unaffected.
+_saved_psutil = sys.modules.get("psutil")
+_saved_requests = sys.modules.get("requests")
+
 if "psutil" not in sys.modules:
     _psutil = types.ModuleType("psutil")
     _psutil.process_iter = lambda *a, **k: []
@@ -35,6 +39,17 @@ _requests.post = lambda *a, **k: None
 sys.modules.setdefault("requests", _requests)
 
 import telemetry  # noqa: E402
+
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+if _saved_psutil is None:
+    sys.modules.pop("psutil", None)
+else:
+    sys.modules["psutil"] = _saved_psutil
+if _saved_requests is None:
+    sys.modules.pop("requests", None)
+else:
+    sys.modules["requests"] = _saved_requests
 
 
 class _SyncThread:

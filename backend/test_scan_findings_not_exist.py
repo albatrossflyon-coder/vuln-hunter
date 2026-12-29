@@ -9,13 +9,21 @@ import sys
 import tempfile
 import time
 
-# Stub psutil before telemetry imports it
+# Stub psutil before telemetry imports it (save the original so later test files are unaffected).
+_saved_psutil = sys.modules.get("psutil")
 _stub_psutil = type(sys)("psutil")
 _stub_psutil.process_iter = lambda attrs=None: []
 _stub_psutil.AccessDenied = type("AccessDenied", (Exception,), {})
 sys.modules["psutil"] = _stub_psutil
 
 import telemetry
+
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+if _saved_psutil is None:
+    sys.modules.pop("psutil", None)
+else:
+    sys.modules["psutil"] = _saved_psutil
 
 _DEMO_DB = tempfile.mktemp(suffix=".db")
 

@@ -10,10 +10,20 @@ import sys
 import types
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).parent.resolve()
 sys.path.insert(0, str(HERE))
 
 # Stand-ins for modules that are not installed on every box.
+# Save originals so later test files that import the real modules are unaffected.
+_saved_psutil = sys.modules.get("psutil")
+_saved_telemetry = sys.modules.get("telemetry")
+_saved_textual = sys.modules.get("textual")
+_saved_textual_app = sys.modules.get("textual.app")
+_saved_textual_containers = sys.modules.get("textual.containers")
+_saved_textual_widgets = sys.modules.get("textual.widgets")
+
 _psutil = types.ModuleType("psutil")
 _psutil.Process = type("Process", (), {})
 _psutil.NoSuchProcess = type("NoSuchProcess", (Exception,), {})
@@ -82,6 +92,21 @@ sys.modules.update(
 )
 
 import dashboard_tui  # noqa: E402  (imported after the stand-ins)
+
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+for name, orig in (
+    ("psutil", _saved_psutil),
+    ("telemetry", _saved_telemetry),
+    ("textual", _saved_textual),
+    ("textual.app", _saved_textual_app),
+    ("textual.containers", _saved_textual_containers),
+    ("textual.widgets", _saved_textual_widgets),
+):
+    if orig is None:
+        sys.modules.pop(name, None)
+    else:
+        sys.modules[name] = orig
 
 
 class _Card:
@@ -154,8 +179,12 @@ def _summary(**overrides):
 
 
 def _run(summary, events):
-    _telemetry.get_telemetry_summary = lambda hours: summary
-    _telemetry.get_recent_events = lambda limit: events
+    # dashboard_tui may have been imported by an earlier test file with a
+    # different telemetry stand-in, so patch the module object dashboard_tui
+    # actually references instead of this file's private stub.
+    mod = dashboard_tui.telemetry
+    mod.get_telemetry_summary = lambda hours: summary
+    mod.get_recent_events = lambda limit: events
     app = _FakeApp()
     dashboard_tui.VulnHunterApp.update_telemetry(app)
     return app

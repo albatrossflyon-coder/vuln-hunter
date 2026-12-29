@@ -15,6 +15,11 @@ BACKEND = Path(__file__).resolve().parent
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
+# Save originals so later test files that import the real modules are unaffected.
+_saved = {name: sys.modules.get(name) for name in (
+    "psutil", "telemetry", "textual", "textual.app", "textual.containers", "textual.widgets"
+)}
+
 
 def _install_stand_ins():
     psutil = types.ModuleType("psutil")
@@ -71,6 +76,14 @@ def _install_stand_ins():
 
 _install_stand_ins()
 import dashboard_tui  # noqa: E402
+
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+for name, orig in _saved.items():
+    if orig is None:
+        sys.modules.pop(name, None)
+    else:
+        sys.modules[name] = orig
 
 
 class FakeLog:

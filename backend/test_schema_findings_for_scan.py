@@ -49,11 +49,26 @@ class _Schema:
 strawberry.Schema = _Schema
 sys.modules["strawberry"] = strawberry
 
+# Save originals so later test files that import the real modules are unaffected.
+_saved_strawberry = sys.modules.get("strawberry")
+_saved_telemetry = sys.modules.get("telemetry")
+
 telemetry = types.ModuleType("telemetry")
 telemetry.get_findings_by_scan_id = lambda scan_id: []
 sys.modules["telemetry"] = telemetry
 
 import schema  # noqa: E402  (real resolver, after the stand-ins)
+
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+for name, orig in (
+    ("strawberry", _saved_strawberry),
+    ("telemetry", _saved_telemetry),
+):
+    if orig is None:
+        sys.modules.pop(name, None)
+    else:
+        sys.modules[name] = orig
 
 
 def _row(**overrides):

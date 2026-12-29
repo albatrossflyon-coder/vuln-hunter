@@ -31,6 +31,13 @@ from unittest.mock import patch
 HERE = Path(__file__).parent.resolve()
 sys.path.insert(0, str(HERE))
 
+# Save originals so later test files that import the real modules are unaffected.
+_saved = {name: sys.modules.get(name) for name in (
+    "fastapi", "fastapi.middleware", "fastapi.middleware.cors", "fastapi.responses",
+    "pydantic", "strawberry", "strawberry.fastapi", "psutil", "dotenv", "requests", "openai", "schema",
+    "telemetry", "main", "all_scanners", "ignore_store", "sarif", "scanner"
+)}
+
 SECRET_REPO = "C:/secret-place/very-private-repo"
 
 
@@ -121,6 +128,14 @@ def _install_stubs():
 _install_stubs()
 import main  # noqa: E402  (real app, after the stubs)
 import telemetry  # noqa: E402
+
+# Restore stubbed modules immediately so later test files that collect
+# import the real modules instead of these stand-ins.
+for name, orig in _saved.items():
+    if orig is None:
+        sys.modules.pop(name, None)
+    else:
+        sys.modules[name] = orig
 
 
 def _seed_db(db_path: Path) -> None:
