@@ -58,9 +58,12 @@ def to_sarif(
         start = int(finding.get("start_line") or 1)
         end = int(finding.get("end_line") or start)
 
+        exploitability = finding.get("exploitability")
+        level = EXPLOITABILITY_TO_LEVEL.get(exploitability, "note") if isinstance(exploitability, str) else "note"
+
         results.append({
             "ruleId": rule_id,
-            "level": EXPLOITABILITY_TO_LEVEL.get(finding.get("exploitability", "unknown"), "note"),
+            "level": level,
             "message": {"text": finding.get("explanation") or finding["message"]},
             "locations": [{
                 "physicalLocation": {
