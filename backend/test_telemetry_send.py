@@ -187,3 +187,11 @@ def test_failed_post_is_swallowed_and_never_raises(post, monkeypatch):
     telemetry._push_remote(START_PAYLOAD)
 
     assert len(post.calls) == 1
+
+def test_three_slashes_without_host_is_rejected(post, monkeypatch):
+    """https:///example has no netloc - startswith would allow it, urlsplit correctly rejects it."""
+    monkeypatch.setenv("TELEMETRY_REMOTE_URL", "https:///example")
+
+    telemetry._push_remote(START_PAYLOAD)
+
+    assert post.calls == []
