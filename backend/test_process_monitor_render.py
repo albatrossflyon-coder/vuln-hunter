@@ -40,6 +40,9 @@ rich = types.ModuleType("rich")
 rich_text = types.ModuleType("rich.text")
 rich_text.Text = _Text
 rich.text = rich_text
+rich_markup = types.ModuleType("rich.markup")
+rich_markup.escape = lambda text: text
+rich.markup = rich_markup
 
 textual = types.ModuleType("textual")
 textual_app = types.ModuleType("textual.app")
@@ -82,7 +85,7 @@ textual.widgets = textual_widgets
 _stubbed_originals = {
     name: sys.modules.get(name)
     for name in (
-        "psutil", "requests", "rich", "rich.text", "textual",
+        "psutil", "requests", "rich", "rich.text", "rich.markup", "textual",
         "textual.app", "textual.containers", "textual.widgets",
     )
 }
@@ -93,6 +96,7 @@ sys.modules.update(
         "requests": requests,
         "rich": rich,
         "rich.text": rich_text,
+        "rich.markup": rich_markup,
         "textual": textual,
         "textual.app": textual_app,
         "textual.containers": textual_containers,
