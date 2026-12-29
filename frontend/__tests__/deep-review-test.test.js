@@ -165,3 +165,17 @@ test('ignore still reports the finding the button was clicked on', async () => {
   assert.equal(sent.fingerprint, 'fp-2');
   assert.equal(sent.rule_id, 'gitleaks.key');
 });
+
+// --- Exploitability display fallback ---
+// Tests that the exploitability display handles undefined values correctly.
+// The current code has {f.exploitability} which renders "undefined" when exploitability is undefined.
+// After the fix, it should use {f.exploitability ?? "unknown"} or similar.
+
+test('exploitability display has fallback for undefined', () => {
+  const page = readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf-8');
+  // Check if the exploitability display has a fallback for undefined values
+  // Current: {f.exploitability} - no fallback, shows "undefined" when undefined
+  // Fixed: {f.exploitability ?? "unknown"} or {f.exploitability || "unknown"}
+  const hasFallback = page.includes('f.exploitability ??') || page.includes('f.exploitability ||');
+  assert.ok(hasFallback, 'Exploitability display should have a fallback for undefined values');
+});

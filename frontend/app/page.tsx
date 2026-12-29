@@ -189,7 +189,7 @@ export default function Home() {
                     EXPLOITABILITY_STYLES[f.exploitability] ?? EXPLOITABILITY_STYLES.unknown
                   }`}
                 >
-                  {f.exploitability}
+                  {f.exploitability ?? "unknown"}
                 </span>
                 <span className="text-sm font-medium">{f.rule_id}</span>
               </div>
