@@ -73,7 +73,7 @@ class Query:
             severity = f.get("severity") or f.get("exploitability") or ""
             result.append(
                 Finding(
-                    id=strawberry.ID(finding_id),
+                    id=strawberry.ID(str(finding_id)),
                     scan_id=scan_id,
                     title=title,
                     severity=severity,
