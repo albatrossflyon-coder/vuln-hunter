@@ -132,3 +132,16 @@ def test_enrich_start_line_zero_handled_correctly():
         assert result["matched_code"] != "", (
             "matched_code should not be empty even when start_line=0"
         )
+
+def test_enrich_directory_path_returns_empty_source_fields():
+    """Test that _enrich_with_source handles directory paths correctly.
+    
+    This is a regression test for the directory path issue where path.exists()
+    returns True for directories, causing IsADirectoryError when trying to read.
+    The fix uses path.is_file() to properly guard against this.
+    """
+    with tempfile.TemporaryDirectory(prefix="vh_enrich_") as tmp:
+        result = _enrich_with_source(_semgrep_item(Path(tmp), 1, 1))
+
+    assert result["snippet"] == ""
+    assert result["matched_code"] == ""
