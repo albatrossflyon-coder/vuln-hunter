@@ -6,6 +6,7 @@ volumes, and the stopper-bug log with real stack traces.
 """
 
 import psutil
+from rich.markup import escape
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Grid
@@ -126,10 +127,12 @@ class VulnHunterApp(App):
         for item in reversed(telemetry.get_recent_events(limit=15) or []):
             event_type = item.get("event_type") or ""
             color = "red" if event_type == "STOPPER_BUG" else ("yellow" if event_type in ("WARN", "ERROR") else "white")
-            log.write(f"[{color}][{event_type}][/{color}] {item.get('component') or ''}: {item.get('message') or ''}")
+            comp = escape(item.get('component') or '')
+            msg = escape(item.get('message') or '')
+            log.write(f"[{color}][{event_type}][/{color}] {comp}: {msg}")
             stack_trace = str(item.get("stack_trace") or "").strip()
             if stack_trace:
-                log.write(f"[dim]{stack_trace}[/dim]")
+                log.write(f"[dim]{escape(stack_trace)}[/dim]")
 
     def action_kill_extras(self) -> None:
         pids = telemetry.list_mcp_pids() or []
