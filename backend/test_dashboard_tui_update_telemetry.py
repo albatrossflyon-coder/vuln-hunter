@@ -260,3 +260,49 @@ def test_broken_summary_fields_and_broken_event_rows_do_not_crash():
         "[yellow][ERROR][/yellow] : ",
         "[white][][/white] : ",
     ]
+
+
+def test_none_summary_handled_gracefully():
+    """Test that None summary from telemetry is handled gracefully.
+    
+    This test verifies that the 'or {}' fix in update_telemetry prevents
+    crashes when telemetry.get_telemetry_summary() returns None.
+    """
+    # Patch telemetry.get_telemetry_summary to return None
+    mod = dashboard_tui.telemetry
+    original = mod.get_telemetry_summary
+    mod.get_telemetry_summary = lambda hours: None
+    
+    try:
+        app = _run(None, [])
+        # Should not crash, should show placeholders
+        assert app.cards["#m-success"].value_str == "--"
+        assert app.cards["#m-duration"].value_str == "--"
+        assert app.cards["#m-fp"].value_str == "--"
+        assert app.cards["#m-bugs"].value_str == "--"
+    finally:
+        mod.get_telemetry_summary = original
+
+
+def test_or_fix_with_none_summary():
+    """Test that the 'or {}' fix in update_telemetry works when
+    telemetry.get_telemetry_summary() returns None.
+    
+    This test verifies that the monkey-patch of
+    dashboard_tui.telemetry.get_telemetry_summary actually
+    exercises the or {} fix in update_telemetry.
+    """
+    # Patch dashboard_tui.telemetry.get_telemetry_summary to return None
+    mod = dashboard_tui.telemetry
+    original = mod.get_telemetry_summary
+    mod.get_telemetry_summary = lambda hours: None
+    
+    try:
+        app = _run(None, [])
+        # Should not crash, should show placeholders due to or {}
+        assert app.cards['#m-success'].value_str == '--'
+        assert app.cards['#m-duration'].value_str == '--'
+        assert app.cards['#m-fp'].value_str == '--'
+        assert app.cards['#m-bugs'].value_str == '--'
+    finally:
+        mod.get_telemetry_summary = original
