@@ -91,3 +91,30 @@ def test_broken_finding_with_null_fields_does_not_leak_none_strings():
     )
 
     assert _sort_key(broken) == (99, "", "", "")
+
+
+def test_sort_key_treats_null_rule_id_like_missing_or_empty():
+    """A finding saved with rule_id=None must get the same sort key as
+    the same finding with rule_id missing or "", never the literal string
+    representation of None."""
+    base = {
+        "file": "a.py",
+        "path": "a.py",
+        "line": 1,
+        "start_line": 1,
+        "severity": "HIGH",
+        "scanner": "semgrep",
+        "message": "test",
+        "matched_code": "x",
+        "snippet": "x",
+        "suggested_fix": "fix",
+    }
+    null_rule = dict(base, rule_id=None)
+    missing_rule = dict(base)
+    empty_rule = dict(base, rule_id="")
+
+    assert _sort_key(null_rule) == _sort_key(missing_rule)
+    assert _sort_key(null_rule) == _sort_key(empty_rule)
+
+    # A real rule id still separates findings.
+    assert _sort_key(dict(base, rule_id="r")) != _sort_key(null_rule)
