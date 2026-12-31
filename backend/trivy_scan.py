@@ -49,7 +49,9 @@ def _trivy_executable() -> str:
 
 def run_trivy_scan(repo_path: str) -> List[Dict[str, Any]]:
     """Scan repo_path for known-CVE dependencies across every ecosystem trivy
-    recognizes. Returns [] if trivy finds no supported lockfiles -- this is a
+    recognizes. Raises RuntimeError when trivy is not installed so the caller
+    records a scanner-failed finding instead of treating the scan as clean.
+    Returns [] if trivy finds no supported lockfiles -- this is a
     supplementary layer like dep_scan.py, its absence should never break a scan.
     """
     cmd = [_trivy_executable(), "fs", "--scanners", "vuln", "--format", "json", "--quiet", repo_path]
@@ -62,9 +64,9 @@ def run_trivy_scan(repo_path: str) -> List[Dict[str, Any]]:
     except TimeoutExpired:
         raise RuntimeError("trivy scan exceeded the 180s timeout")
     except FileNotFoundError:
-        # trivy not installed -- same "supplementary, don't break the scan"
-        # contract as a missing requirements.txt in dep_scan.py.
-        return []
+        # trivy not installed -- raise so the caller records a
+        # scanner-failed.trivy finding instead of treating the scan as clean.
+        raise RuntimeError("trivy is not installed, so dependency CVEs were not checked")
 
     try:
         payload = json.loads(result.stdout)

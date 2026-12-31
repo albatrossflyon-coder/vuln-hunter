@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -150,17 +151,29 @@ def finding_key(f: dict[str, Any]) -> str:
     after scan even if the line number moved.
 
     For gitleaks findings, use the exact matched_code without normalization
-    so that different secrets don't incorrectly match the same key.
+    so that different secrets don't incorrectly match the same key. When the
+    code is only the word REDACTED (as gitleaks --redact makes it) the line
+    number is part of the key too, so three REDACTED secrets in one file stay
+    three findings. A gitleaks finding also carries its commit id in the
+    key when there is one.
     """
     code = f.get("matched_code") or f.get("snippet") or ""
     rule_id = f.get("rule_id") or ""
-    # For gitleaks findings, use the exact matched_code without normalization
-    if _is_gitleaks(f):
+    is_gitleaks = _is_gitleaks(f)
+    if is_gitleaks:
         norm = code if code else ""
     else:
         norm = "\n".join(line.strip() for line in str(code).splitlines())
     path = f.get("file") or f.get("path") or ""
-    return hashlib.sha256(f"{rule_id}|{path}|{norm}".encode("utf-8")).hexdigest()
+    parts = [str(rule_id), str(path), str(norm)]
+    if is_gitleaks or str(code).strip().upper() == "REDACTED":
+        line = f.get("start_line")
+        if line is None or line == "":
+            line = f.get("line")
+        parts.append("" if line is None else str(line))
+        if is_gitleaks and f.get("commit"):
+            parts.append(str(f["commit"]))
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
 
 
 def _sort_key(f: dict[str, Any]) -> tuple[int, str]:
@@ -263,31 +276,36 @@ def generate_report_html(
     after = list(after_findings or [])
     scanners_ran = list(scanners_ran or [])
 
-    after_keys = {finding_key(f) for f in after}
-    before_keys = {finding_key(f) for f in before}
-
-    # Report every finding we know about: those from the earlier scan (the
-    # things we set out to fix) plus anything newly found in the finished one.
-    reported: dict[str, dict[str, Any]] = {}
-    for f in before:
-        reported.setdefault(finding_key(f), f)
+    # Match findings one for one, the same way compare_findings does, so two
+    # equal findings in one file are counted as two here too, never collapsed
+    # into one. Each entry carries its own status.
+    after_left = Counter(finding_key(f) for f in after)
+    after_by_key: dict[str, deque] = defaultdict(deque)
     for f in after:
-        reported.setdefault(finding_key(f), f)
-    ordered = sorted(reported.values(), key=_sort_key)
+        after_by_key[finding_key(f)].append(f)
 
-    def is_fixed(f: dict[str, Any]) -> bool:
-        """Gone from the finished second scan, and its scanner ran in that scan."""
+    entries: list[tuple[dict[str, Any], str]] = []
+    for f in before:
         key = finding_key(f)
-        return (
-            key in before_keys and key not in after_keys
-            and after_scan_status == "COMPLETED"
+        if after_left.get(key, 0):
+            after_left[key] -= 1
+            entries.append((after_by_key[key].popleft(), "open"))
+        elif (
+            after_scan_status == "COMPLETED"
             and _finding_scanner(f) in scanners_ran
-        )
+        ):
+            entries.append((f, "fixed"))
+        else:
+            entries.append((f, "not_checked"))
+    for remaining in after_by_key.values():
+        for f in remaining:
+            entries.append((f, "open"))
+    ordered = sorted(entries, key=lambda item: _sort_key(item[0]))
 
     # severity -> [still open, fixed]
     counts: dict[str, list[int]] = {}
-    for f in ordered:
-        counts.setdefault(_severity(f), [0, 0])[is_fixed(f)] += 1
+    for f, status in ordered:
+        counts.setdefault(_severity(f), [0, 0])[1 if status == "fixed" else 0] += 1
 
     if not_checked is None:
         not_checked = [s for s in _SCANNER_LABELS if s not in scanners_ran]
@@ -367,8 +385,7 @@ def generate_report_html(
         parts.append("</body></html>")
         return "\n".join(parts)
 
-    for number, f in enumerate(ordered, 1):
-        key = finding_key(f)
+    for number, (f, status) in enumerate(ordered, 1):
         sev = _severity(f)
         rule = _escape(f.get("rule_id", "unknown-rule"))
         message = _clean(f.get("message", ""))
@@ -384,16 +401,16 @@ def generate_report_html(
         else:
             snippet = _clean(f.get("snippet") or f.get("matched_code") or "")
 
-        # Issue 3: 'Fixed, checked again' only when the finding is in before but not in after,
-        # AND the scanner that found it is in scanners_ran
-        if key in before_keys and key not in after_keys:
-            if is_fixed(f):
-                proof = (
-                    f'<span class="fixed">Fixed, checked again on {_escape(after_date)} '
-                    f"at commit {_escape(after_commit)}.</span>"
-                )
-            else:
-                proof = '<span class="open">Still open, not checked again.</span>'
+        # Fixed, checked again only when the finding is gone from the after scan
+        # and its scanner ran the second time; otherwise "Still open, not checked
+        # again." for a gone finding and "Still open." for a present one.
+        if status == "fixed":
+            proof = (
+                f'<span class="fixed">Fixed, checked again on {_escape(after_date)} '
+                f"at commit {_escape(after_commit)}.</span>"
+            )
+        elif status == "not_checked":
+            proof = '<span class="open">Still open, not checked again.</span>'
         else:
             proof = '<span class="open">Still open.</span>'
 
@@ -407,7 +424,7 @@ def generate_report_html(
         if fix:
             parts.append(f"<p><b>The fix:</b> {fix}</p>")
         if snippet:
-            label = "Code found in the first scan" if is_fixed(f) else "Proof (code found)"
+            label = "Code found in the first scan" if status == "fixed" else "Proof (code found)"
             parts.append(f"<p><b>{label}:</b></p><pre>{snippet}</pre>")
         parts.append(f"<p><b>Status:</b> {proof}</p>")
         parts.append(f'<p class="rule">Rule for your developer: {rule}</p>')
