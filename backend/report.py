@@ -229,17 +229,24 @@ def _short_path(path: Any, repo_path: str) -> str:
 
 
 # Words found in a rule name -> a heading the owner of the shop understands. First match wins.
+# A word counts only as whole parts of the rule name: the name is split at every
+# sign that is not a letter or a number, and a list entry with dashes or
+# underscores must stand there as the same parts in a row.
+_SPLIT_RE = re.compile(r"[^a-z0-9]+")
+# A rule whose last part is a package advisory id (CVE-..., GHSA-..., PYSEC-...)
+_ADVISORY_RE = re.compile(r"^(cve|ghsa|pysec)-[0-9a-z]+(?:-[0-9a-z]+)+$", re.IGNORECASE)
+
 _PLAIN_TITLES = (
-    (("sql",), "A visitor can change the database question"),
+    (("sql", "sqli", "sqlalchemy"), "A visitor can change the database question"),
     (("eval", "exec-detected", "code-injection"), "A visitor's text is run as program code"),
     (("child-process", "child_process", "subprocess", "command", "shell", "os-system"), "A visitor can run commands on the server"),
-    (("secret", "gitleaks", "password", "api-key", "token", "credential"), "A password or key is written in the code"),
+    (("secret", "secrets", "gitleaks", "password", "passwords", "api-key", "token", "tokens", "credential", "credentials"), "A password or key is written in the code"),
     (("xss", "innerhtml", "direct-response-write", "render-template-string", "raw-html"), "A visitor can put their own script on the page"),
     (("debug",), "Debug mode is left on"),
     (("bad_host", "bad-host", "bind", "0-0-0-0"), "The program answers to the whole internet"),
     (("path-traversal", "sendfile", "path-join"), "A visitor can reach files they should not"),
     (("ssrf",), "A visitor can make the server open any address"),
-    (("pickle", "deserial", "yaml-load"), "Data from outside is loaded in an unsafe way"),
+    (("pickle", "deserial", "deserialization", "yaml-load"), "Data from outside is loaded in an unsafe way"),
     (("csrf",), "Forms can be sent from another site in a user's name"),
     (("md5", "sha1", "weak-hash", "weak-crypt"), "Old, weak encryption is used"),
 )
@@ -249,10 +256,25 @@ def _plain_title(rule_id: Any) -> str:
     """Heading in plain words. An unknown rule falls back to its own last name, made readable."""
     full = str(rule_id or "").lower()
     last = full.rsplit(".", 1)[-1]
+
+    # A rule whose last part looks like CVE-2021-108, GHSA-xxxx-xxxx-xxxx or
+    # PYSEC-2021-108 is a known hole in an installed package.
+    m = _ADVISORY_RE.fullmatch(last)
+    if m:
+        prefix = m.group(1).upper()
+        # The rest is everything after the first hyphen in the matched string
+        rest = m.group(0)[len(prefix) + 1:].upper()
+        return f"An installed package has a known security hole ({prefix}-{rest})"
+
     for part in (last, full):
+        parts = [p for p in _SPLIT_RE.split(part) if p]
         for words, title in _PLAIN_TITLES:
-            if any(word in part for word in words):
-                return title
+            for word in words:
+                word_parts = [p for p in _SPLIT_RE.split(word) if p]
+                n = len(word_parts)
+                for i in range(len(parts) - n + 1):
+                    if parts[i:i + n] == word_parts:
+                        return title
     return last.replace("-", " ").replace("_", " ").strip().capitalize() or "Something to look at"
 
 
