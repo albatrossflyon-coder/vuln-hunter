@@ -69,11 +69,11 @@ Respond with ONLY a raw JSON array (no markdown fences), each item exactly:
 {"start_line": int, "end_line": int, "quoted_code": "...", "concern": "...", "confidence": "low"|"medium"|"high"}"""
 
 
-def review_file(file_path: str, model: str = TRIAGE_MODEL) -> List[Dict[str, Any]]:
+def review_file(file_path: str, model: str = TRIAGE_MODEL, project_folder: Path | None = None) -> List[Dict[str, Any]]:
     path = Path(file_path)
     if not path.exists() or not path.is_file():
         return []
-    if _is_never_read(path):
+    if _is_never_read(path, project_folder):
         return []
 
     content = path.read_text(encoding="utf-8", errors="replace")
@@ -190,7 +190,14 @@ def _parse_json_array(text: str) -> List[Dict[str, Any]]:
 def review_files(file_paths: List[str]) -> List[Dict[str, Any]]:
     if not file_paths:
         return []
-    filtered_files = [f for f in file_paths if not _is_never_read(Path(f))]
+    # For a scan of a list of files the project folder is the common root.
+    try:
+        resolved = [str(Path(f).resolve()) for f in file_paths]
+        project_folder = Path(os.path.commonpath(resolved))
+    except ValueError:
+        # If no common path, use the parent of the first file as fallback
+        project_folder = Path(file_paths[0]).resolve().parent
+    filtered_files = [f for f in file_paths if not _is_never_read(Path(f), project_folder)]
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_REVIEWS) as pool:
-        results = pool.map(review_file, filtered_files)
+        results = pool.map(lambda f: review_file(f, project_folder=project_folder), filtered_files)
         return [finding for file_findings in results for finding in file_findings]

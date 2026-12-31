@@ -38,15 +38,25 @@ def _has_php_files(target_path: str) -> bool:
     if not root.exists():
         return False
     for php_file in root.rglob("*.php"):
-        if php_file.is_file() and not _is_never_read(php_file):
+        if php_file.is_file() and not _is_never_read(php_file, root):
             return True
     return False
 
 
-def _is_never_read(path: Path) -> bool:
+def _is_never_read(path: Path, project_folder: Path | None = None) -> bool:
     if any(fnmatch.fnmatch(path.name, pattern) for pattern in NEVER_READ_PATTERNS):
         return True
-    return any(part in EXCLUDE_DIRS for part in path.parts)
+    # Only check EXCLUDE_DIRS that are within the project root
+    if project_folder is not None:
+        try:
+            relative = path.relative_to(project_folder)
+            parts = list(relative.parts)
+        except ValueError:
+            # Path is outside the project root, check all parts
+            parts = list(path.parts)
+    else:
+        parts = list(path.parts)
+    return any(part in EXCLUDE_DIRS for part in parts)
 
 
 def _semgrep_executable() -> str:
@@ -72,36 +82,66 @@ def get_changed_files(repo_path: str, base_ref: str = "HEAD") -> List[str]:
     if not base_ref or base_ref.startswith("-") or any(c.isspace() for c in base_ref):
         raise RuntimeError(f"'{base_ref}' is not a valid git ref")
 
-    # stdin=DEVNULL on every call here: same fix as scanner.py's semgrep call
-    # (see run_scan below) -- a subprocess spawned from mcp_server.py inherits
-    # the MCP server's own stdin (the JSON-RPC pipe to Claude Code), which
-    # never sees EOF for the life of the session, and communicate() hangs
-    # waiting on it. get_changed_files is scan_diff's only caller and was the
-    # one subprocess site in this codebase that never got this fix -- caught
-    # live via diagnose_hang.ps1 showing the hang inside this exact function.
-    diff_cmd = ["git", "-C", repo_path, "diff", "--name-only", "--diff-filter=ACMR", base_ref]
-    diff_result = subprocess.run(diff_cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    repo_root = Path(repo_path).resolve()
+
+    # Use -z with --relative to get null-byte separated output that properly handles
+    # accented filenames like café.py and filenames with spaces, without quote wrapping.
+    # Combined -z --relative gives us null-byte separation WITH relative paths.
+    diff_cmd = ["git", "-C", str(repo_root), "diff", "--name-only", "--diff-filter=ACMR", "-z", "--relative", base_ref]
+    diff_result = subprocess.run(diff_cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+
     if diff_result.returncode != 0:
         raise RuntimeError(f"git diff failed (is this a git repo? is '{base_ref}' a valid ref?): {diff_result.stderr[:500]}")
 
-    untracked_cmd = ["git", "-C", repo_path, "ls-files", "--others", "--exclude-standard"]
-    untracked_result = subprocess.run(untracked_cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    # Parse null-byte separated output - paths are already relative to repo_root thanks to --relative
+    if diff_result.stdout:
+        raw = diff_result.stdout
+        # Handle both bytes and string output
+        if isinstance(raw, bytes):
+            parts = raw.split(b"\x00")
+            diff_names = [p.decode("utf-8", errors="replace") for p in parts if p]
+        else:
+            diff_names = [n for n in raw.split("\x00") if n]
+    else:
+        diff_names = []
 
-    relative_paths = set(diff_result.stdout.splitlines()) | set(untracked_result.stdout.splitlines())
+    # Also get untracked files with -z
+    untracked_cmd = ["git", "-C", str(repo_root), "ls-files", "--others", "--exclude-standard", "-z"]
+    untracked_result = subprocess.run(untracked_cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
 
-    # A contributor who already committed their fix (normal edit -> commit -> test
-    # flow) has nothing left in `git diff HEAD` -- it only shows uncommitted work.
-    # Without this, that case silently looks identical to "nothing to scan".
-    if base_ref == "HEAD" and not relative_paths:
-        prev_commit_cmd = ["git", "-C", repo_path, "diff", "--name-only", "--diff-filter=ACMR", "HEAD~1"]
-        prev_commit_result = subprocess.run(prev_commit_cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-        if prev_commit_result.returncode == 0:
-            relative_paths = set(prev_commit_result.stdout.splitlines())
+    if untracked_result.stdout:
+        raw = untracked_result.stdout
+        if isinstance(raw, bytes):
+            parts = raw.split(b"\x00")
+            untracked_names = [p.decode("utf-8", errors="replace") for p in parts if p]
+        else:
+            untracked_names = [n for n in raw.split("\x00") if n]
+    else:
+        untracked_names = []
+
+    # Paths from -z --relative are already relative to repo_root, and
+    # ls-files run with -C repo_root reports from repo_root too.
+    all_names = sorted(set(diff_names) | set(untracked_names))
+
+    # Fallback: if diff against HEAD gives nothing (already committed),
+    # also check the last commit (HEAD~1). Use -z --relative for same
+    # null-byte handling and relative paths.
+    if base_ref == "HEAD" and not all_names:
+        prev_cmd = ["git", "-C", str(repo_root), "diff", "--name-only", "--diff-filter=ACMR", "-z", "--relative", "HEAD~1"]
+        prev_result = subprocess.run(prev_cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        if prev_result.returncode == 0 and prev_result.stdout:
+            raw = prev_result.stdout
+            if isinstance(raw, bytes):
+                parts = raw.split(b"\x00")
+                prev_names = [p.decode("utf-8", errors="replace") for p in parts if p]
+            else:
+                prev_names = [n for n in raw.split("\x00") if n]
+            all_names = sorted(set(all_names) | set(prev_names))
 
     root = Path(repo_path)
     changed = []
-    for line in relative_paths:
-        line = line.strip()
+    for line in all_names:
+        # Do NOT strip - a filename may start or end with a space
         if not line:
             continue
         full_path = root / line
@@ -160,9 +200,9 @@ def run_scan(target_path: str, configs: List[str] | None = None, files: List[str
         findings = []
         if payload and "results" in payload:
             for item in payload.get("results", []):
-                if _is_never_read(Path(item["path"])):
+                if _is_never_read(Path(item["path"]), Path(target_path)):
                     continue
-                findings.append(_enrich_with_source(item))
+                findings.append(_enrich_with_source(item, target_path))
 
         findings.extend(_incomplete_findings(payload, target_path))
         findings.append(failed_scanner_finding(target_path, "semgrep",
@@ -176,14 +216,14 @@ def run_scan(target_path: str, configs: List[str] | None = None, files: List[str
     findings = []
     for item in payload.get("results", []):
         # Defense in depth: skip even if something slipped past --exclude above.
-        if _is_never_read(Path(item["path"])):
+        if _is_never_read(Path(item["path"]), Path(target_path)):
             continue
-        findings.append(_enrich_with_source(item))
+        findings.append(_enrich_with_source(item, target_path))
     findings.extend(_incomplete_findings(payload, target_path))
     return findings
 
 
-def _enrich_with_source(item: Dict[str, Any]) -> Dict[str, Any]:
+def _enrich_with_source(item: Dict[str, Any], target_path: str | None = None) -> Dict[str, Any]:
     """Attach the real source snippet around the finding so triage is grounded in it."""
     path = Path(item["path"])
     start_line = item["start"]["line"]
@@ -191,7 +231,7 @@ def _enrich_with_source(item: Dict[str, Any]) -> Dict[str, Any]:
 
     snippet = ""
     matched_code = ""
-    if path.is_file() and not _is_never_read(path):
+    if path.is_file() and not _is_never_read(path, target_path):
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         context_start = max(0, start_line - 4)
         context_end = min(len(lines), end_line + 3)
