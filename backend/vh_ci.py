@@ -112,6 +112,10 @@ def main():
     out_path.write_text(json.dumps(sarif_doc, indent=2))
     print(f"SARIF written to {out_path} ({len(sarif_doc['runs'][0]['results'])} result(s))")
 
+    if any(f.get("finding_type") == "scanner_failed" or str(f.get("rule_id", "")).startswith(("scanner-failed.", "scanner-incomplete.")) for f in findings):
+        print("SCAN NOT COMPLETE: one or more scanners did not finish", file=sys.stderr)
+        sys.exit(2)
+
     threshold = _SARIF_LEVEL_RANK[args.fail_on]
     results = sarif_doc["runs"][0]["results"]
     failing = [r for r in results if _SARIF_LEVEL_RANK.get(r.get("level", "note"), 0) >= threshold]

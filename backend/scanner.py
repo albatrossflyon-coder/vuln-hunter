@@ -164,21 +164,9 @@ def run_scan(target_path: str, configs: List[str] | None = None, files: List[str
                     continue
                 findings.append(_enrich_with_source(item))
 
-        # Explicit, surfaced timeout indication so callers (and MCP clients)
-        # don't silently treat partial output as a full scan. Prefer returning
-        # partial, actionable findings over failing with no data.
-        findings.append({
-            "rule_id": "semgrep.timeout",
-            "path": str(target_path),
-            "start_line": 0,
-            "end_line": 0,
-            "message": f"semgrep process exceeded the {proc_timeout}s timeout; returning partial results",
-            "severity": "LOW",
-            "cwe": None,
-            "owasp": None,
-            "snippet": "",
-            "matched_code": "",
-        })
+        findings.extend(_incomplete_findings(payload, target_path))
+        findings.append(failed_scanner_finding(target_path, "semgrep",
+            f"semgrep process exceeded the {proc_timeout}s timeout; partial results only"))
 
         return findings
     if result.returncode not in (0, 1):  # semgrep exits 1 when findings exist
@@ -191,6 +179,7 @@ def run_scan(target_path: str, configs: List[str] | None = None, files: List[str
         if _is_never_read(Path(item["path"])):
             continue
         findings.append(_enrich_with_source(item))
+    findings.extend(_incomplete_findings(payload, target_path))
     return findings
 
 
@@ -236,3 +225,44 @@ def _as_string(value: Any) -> str | None:
         return "; ".join(part for part in parts if part) or None
     text = str(value)
     return text or None
+
+
+def failed_scanner_finding(repo_path: str, name: str, error: str) -> Dict[str, Any]:
+    return {"rule_id": f"scanner-failed.{name}", "path": str(Path(repo_path).resolve()),
+            "start_line": 1, "end_line": 1,
+            "message": f"{name} did not finish, so this scan is NOT complete.",
+            "severity": "HIGH", "cwe": None, "owasp": None, "snippet": name,
+            "matched_code": name, "explanation": error, "exploitability": "unknown",
+            "suggested_fix": f"Fix what stopped {name} and scan again.",
+            "finding_type": "scanner_failed"}
+
+def _incomplete_findings(payload: Any, project: str) -> List[Dict[str, Any]]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("errors"), list):
+        return []
+    root = Path(project).resolve()
+    errors = []
+    for entry in payload["errors"]:
+        if not isinstance(entry, dict) or entry.get("level") != "error":
+            continue
+        raw = entry.get("path")
+        if not isinstance(raw, (str, dict)) or not raw:
+            continue
+        if isinstance(raw, dict):
+            raw = raw.get("relative") or raw.get("uri") or raw.get("path")
+        if not isinstance(raw, str) or not raw:
+            continue
+        path = Path(raw)
+        try:
+            address = path.resolve().relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
+        except (ValueError, OSError):
+            address = path.name
+        kind = entry.get("kind") or entry.get("type") or entry.get("message") or "unknown error"
+        errors.append((address, str(kind)))
+    if not errors:
+        return []
+    names = list(dict.fromkeys(path for path, _ in errors))
+    return [{"rule_id": "scanner-incomplete.semgrep", "path": str(root), "start_line": 1, "end_line": 1,
+             "message": f"semgrep scan is NOT complete: {len(names)} file(s) had errors: {', '.join(names[:10])}",
+             "severity": "MEDIUM", "cwe": None, "owasp": None, "snippet": "", "matched_code": "",
+             "explanation": "; ".join(dict.fromkeys(kind for _, kind in errors)),
+             "finding_type": "scanner_failed"}]

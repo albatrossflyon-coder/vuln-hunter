@@ -310,5 +310,7 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
 def triage_all(findings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     if not findings:
         return []
+    ordinary = [f for f in findings if not (str(f.get("rule_id", "")).startswith(("scanner-failed.", "scanner-incomplete.")) or f.get("finding_type") == "scanner_failed")]
+    failed = [f for f in findings if f not in ordinary]
     with ThreadPoolExecutor(max_workers=MAX_CONCURRENT_TRIAGE) as pool:
-        return list(pool.map(triage_finding, findings))
+        return list(pool.map(triage_finding, ordinary)) + failed

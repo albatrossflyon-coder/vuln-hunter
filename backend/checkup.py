@@ -54,18 +54,20 @@ def run_full_scan(project_folder: str) -> list[dict[str, Any]]:
 
 
 def scanners_that_ran(findings: Iterable[dict[str, Any]]) -> list[str]:
-    """The configured scanners minus any that reported a scanner-failed finding.
+    """The configured scanners minus any that reported a scanner-failed or
+    scanner-incomplete finding.
 
     all_scanners.run_full_scan turns a scanner exception into a finding whose
     rule_id starts with ``scanner-failed.``. That scanner did not finish, so it
     must not be passed to the comparison as if it had checked the project.
+    scanner-incomplete findings also indicate a scanner that did not finish.
     """
     failed: set[str] = set()
     for finding in findings:
         if not isinstance(finding, dict):
             continue
         rule_id = str(finding.get("rule_id", "") or "")
-        if rule_id.lower().startswith("scanner-failed."):
+        if rule_id.lower().startswith("scanner-failed.") or rule_id.lower().startswith("scanner-incomplete."):
             name = rule_id.split(".", 1)[1].strip().lower()
             if name:
                 failed.add(name)
@@ -158,6 +160,43 @@ def _load_saved(path: Path) -> dict[str, Any]:
     return data
 
 
+
+
+def _find_previous_complete_run(customer: Path, all_scanners_names: list[str]) -> Optional[Path]:
+    """Find the newest run directory where all scanners finished.
+
+    Looks back from the latest run, skipping any runs where scanners did not finish.
+    Returns None if no complete run is found.
+    """
+    if not customer.is_dir():
+        return None
+
+    # Get all run directories with saved findings, sorted by date (newest first)
+    candidates = []
+    for child in customer.iterdir():
+        if child.is_dir() and (child / "findings.json").is_file():
+            match = _DATE_DIR_RE.fullmatch(child.name)
+            if not match:
+                continue
+            # Read the scanners_ran from this run
+            try:
+                data = _load_saved(child / "findings.json")
+                scanners_ran = data.get("scanners_ran", [])
+                if not isinstance(scanners_ran, list):
+                    continue
+                run_scanners = {s.strip().lower() for s in scanners_ran if isinstance(s, str) and s.strip()}
+                if all(s.strip().lower() in run_scanners for s in all_scanners_names):
+                    candidates.append(child)
+            except Exception:
+                continue
+
+    if not candidates:
+        return None
+
+    # Sort by date (newest first) and return the first complete run
+    return max(candidates, key=_run_dir_key)
+
+
 def run_checkup(
     project_folder: str,
     out_folder: str,
@@ -176,7 +215,7 @@ def run_checkup(
     ran = scanners_that_ran(findings)
     masked = mask_findings(findings)
 
-    previous = _latest_previous(customer)
+    previous = _find_previous_complete_run(customer, all_scanners.FULL_SCAN_SCANNERS)
     previous_findings: list[dict[str, Any]] = []
     if previous is not None:
         previous_findings = _load_saved(previous / "findings.json")["findings"]

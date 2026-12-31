@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, List, Optional
 import business_logic
 from dep_scan import run_pip_audit_scan
 from gitleaks import run_gitleaks_scan
-from scanner import run_scan
+from scanner import failed_scanner_finding as _failed_scanner_finding, run_scan
 from trivy_scan import TRIVY_LOCKFILE_NAMES, run_trivy_scan
 from triage import triage_all
 
@@ -62,25 +62,6 @@ def _run_all(repo_path: str, steps, after: Optional[Callable[[str, int], None]] 
     if len(errors) == len(steps) and len(steps) > 0:
         raise RuntimeError("every scanner failed: " + "; ".join(f"{n}: {e}" for n, e in errors.items()))
     return findings
-
-
-def _failed_scanner_finding(repo_path: str, name: str, error: str) -> Dict[str, Any]:
-    return {
-        "rule_id": f"scanner-failed.{name}",
-        "path": str(Path(repo_path).resolve()),
-        "start_line": 1,
-        "end_line": 1,
-        "message": f"{name} did not finish, so this scan is NOT complete.",
-        "severity": "HIGH",
-        "cwe": None,
-        "owasp": None,
-        "snippet": name,
-        "matched_code": name,
-        "explanation": error,
-        "exploitability": "unknown",
-        "suggested_fix": f"Fix what stopped {name} and scan again.",
-        "finding_type": "scanner_failed",
-    }
 
 
 def run_full_scan(repo_path: str, on_progress: Optional[OnProgress] = None) -> List[Dict[str, Any]]:
