@@ -239,7 +239,7 @@ if __name__ == "__main__":
 
 def test_scanner_py_ends_with_trailing_newline(tmp_path):
     "Test that scanner.py ends with a trailing newline."
-    with open("backend/scanner.py", "rb") as f:
+    with open(Path(__file__).resolve().parent / "scanner.py", "rb") as f:
         content = f.read()
     newline = chr(10)
     assert content.endswith(newline.encode()), "scanner.py should end with a trailing newline"
