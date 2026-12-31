@@ -15,6 +15,7 @@ directly.
 """
 
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -114,23 +115,42 @@ def run_pip_audit_scan(repo_path: str) -> List[Dict[str, Any]]:
     return findings
 
 
+def _pep503_normalize(name: str) -> str:
+    """PEP 503 canonicalization: case-insensitive, runs of [-_.] become "-"."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 def _line_for_package(req_file: Path, package_name: str) -> int:
     """Best-effort line number of package_name in requirements.txt. Falls back
-    to line 1 for transitive dependencies that aren't directly listed there."""
+    to line 1 for transitive dependencies that aren't directly listed there.
+
+    Both the needle and each line's name are PEP 503-normalized, so a
+    requirement written "scikit_learn" or "zope.interface" still matches the
+    canonical "scikit-learn" / "zope-interface" name that pip-audit reports."""
     try:
         lines = req_file.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return 1
-    needle = package_name.lower()
+    needle = _pep503_normalize(package_name)
     for i, line in enumerate(lines):
         stripped = line.strip().lower()
-        if not stripped.startswith(needle):
+        if not stripped:
+            continue
+        # A PEP 508 line may start with comments, option flags, or environment
+        # markers; only plain "name" or "name<version-spec>" lines carry a name.
+        if stripped.startswith("#"):
+            continue
+        name_part = re.match(r"[A-Za-z0-9._-]+", stripped)
+        if not name_part:
+            continue
+        line_name = _pep503_normalize(name_part.group(0))
+        if line_name != needle:
             continue
         # The name must end here: a PEP 508 requirement continues with a
         # version operator, an extra, a marker, whitespace, or nothing.
-        # "-" and "_" are valid *inside* a name, so without this check
-        # "requests" would match "requests-oauthlib==1.3.1" first.
-        rest = stripped[len(needle):]
+        # Without the boundary check "requests" would match
+        # "requests-oauthlib==1.3.1" first.
+        rest = stripped[name_part.end():]
         if not rest or rest[0].isspace() or rest[0] in "=<>!~[;":
             return i + 1
     return 1
