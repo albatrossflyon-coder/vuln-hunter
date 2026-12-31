@@ -18,6 +18,7 @@ try:
 except ImportError:
     get_client = None
 from openai import OpenAI
+from report import mask_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -248,7 +249,10 @@ def triage_finding(finding: Dict[str, Any], model: str = TRIAGE_MODEL) -> Dict[s
             "finding_type": "rule_confirmed",
         }
 
-    user_message = (
+    # Card 5880: mask any real secret in the scanner message and the source
+    # snippet before they leave this machine. The masked text is what the
+    # model gets and what Langfuse records (same user_message on both calls).
+    user_message = mask_secrets(
         f"Rule: {finding.get('rule_id', 'unknown')}\n"
         f"Severity (from scanner): {finding.get('severity', 'unknown')}\n"
         f"CWE: {finding.get('cwe', 'n/a')}\n"

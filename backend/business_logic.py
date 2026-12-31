@@ -20,6 +20,7 @@ from typing import Any, Dict, List
 
 from scanner import _is_never_read
 from triage import FALLBACK_PROVIDERS, TRIAGE_MODEL, _call_with_retry, _llm_client
+from report import mask_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,10 @@ def review_file(file_path: str, model: str = TRIAGE_MODEL, project_folder: Path 
 
     content = path.read_text(encoding="utf-8", errors="replace")
     numbered = "\n".join(f"{i + 1}: {line}" for i, line in enumerate(content.splitlines()))
+    # Card 5880: mask any real secret in the file text before it leaves this
+    # machine. This is the single place the model text is built, so both the
+    # primary call and the retry below stay masked. Line numbers stay in place.
+    numbered = mask_secrets(numbered)
 
     # ponytail: see triage.py's triage_finding for why this needs a bound --
     # same blocking-pool-of-concurrent-calls shape, same fix.
