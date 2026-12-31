@@ -73,7 +73,10 @@ def to_sarif(
                 end = start
 
         exploitability = finding.get("exploitability")
-        level = EXPLOITABILITY_TO_LEVEL.get(exploitability, "note") if isinstance(exploitability, str) else "note"
+        if isinstance(exploitability, str):
+            level = EXPLOITABILITY_TO_LEVEL.get(exploitability.strip().lower(), "note")
+        else:
+            level = "note"
 
         results.append({
             "ruleId": rule_id,
